@@ -19,6 +19,19 @@ The second form is the one that appears inside the probabilistic Sharpe ratio;
 the two are algebraically identical and a test holds them to each other. With
 ``skew = 0`` and ``kurt = 3`` it reduces to Lo's (2002) iid-normal result
 ``(1 + SR**2 / 2) / n``.
+
+Under serial correlation the two halves of the estimator are inflated by
+different amounts. The sample mean's variance grows by the long-run factor
+``1 + 2 * sum(rho_k)``; the sample variance's by ``1 + 2 * sum(rho_k**2)``.
+For a Gaussian stationary process the mean and variance are uncorrelated and
+the delta method gives exactly::
+
+    n * Var[SR] -> (1 + 2 * sum(rho_k)) + SR**2 / 2 * (1 + 2 * sum(rho_k**2))
+
+See :func:`serial_variance_factors`. The first factor is the one that matters
+at the per-period ratios real records have, and it can be far from one: at a
+first-order autocorrelation of 0.6 it is 4, so the iid standard error is half
+the true one.
 """
 
 from __future__ import annotations
@@ -49,6 +62,7 @@ __all__ = [
     "check_shape",
     "estimate_sharpe",
     "serial_correlation_factor",
+    "serial_variance_factors",
     "sharpe_ratio",
     "sharpe_standard_error",
     "sharpe_variance_term",
@@ -114,14 +128,69 @@ def check_shape(skewness: float, kurtosis: float) -> tuple[float, float]:
     return s, k
 
 
-def sharpe_variance_term(sharpe: float, skewness: float = 0.0, kurtosis: float = 3.0) -> float:
-    """``1 - skew * SR + (kurt - 1) / 4 * SR**2``: ``n`` times the variance of the estimator."""
+def serial_variance_factors(autocorrelations: ArrayLike) -> tuple[float, float]:
+    """The long-run factors ``(1 + 2 * sum(rho_k), 1 + 2 * sum(rho_k**2))``.
+
+    ``autocorrelations`` holds ``rho_1, rho_2, ...`` -- as
+    :func:`holdout.moments.autocorrelation` returns them -- and lags beyond it
+    are taken as zero. The first factor scales the part of the Sharpe
+    estimator's variance that comes from the sample mean, the second the part
+    that comes from the sample standard deviation. An empty sequence gives
+    ``(1.0, 1.0)``, the independent case.
+
+    Truncating at a lag is a choice the caller makes: these are the factors
+    for a process whose autocorrelation is zero beyond the last lag given.
+    A set whose first factor is not positive cannot be the autocorrelations of
+    any process, because it implies a negative long-run variance, and is
+    refused.
+    """
+    rho = np.asarray(autocorrelations, dtype=np.float64).reshape(-1)
+    if not np.all(np.isfinite(rho)) or np.any(np.abs(rho) > 1.0):
+        raise ValidationError("autocorrelations must be finite and within [-1, 1]")
+    mean_factor = 1.0 + 2.0 * float(np.sum(rho))
+    if not mean_factor > 0.0:
+        raise ValidationError(
+            f"these autocorrelations sum to {float(np.sum(rho)):g}, which implies a "
+            "non-positive long-run variance (1 + 2 * sum must be positive); they cannot "
+            "all hold at once"
+        )
+    return mean_factor, 1.0 + 2.0 * float(np.sum(rho * rho))
+
+
+def sharpe_variance_term(
+    sharpe: float,
+    skewness: float = 0.0,
+    kurtosis: float = 3.0,
+    autocorrelations: ArrayLike = (),
+) -> float:
+    """``n`` times the variance of the Sharpe estimator.
+
+    ``1 - skew * SR + (kurt - 1) / 4 * SR**2`` for independent returns. Given
+    ``autocorrelations``, the mean's share ``1 - skew * SR`` is scaled by the
+    first of :func:`serial_variance_factors` and the dispersion's share
+    ``(kurt - 1) / 4 * SR**2`` by the second. For Gaussian returns that is the
+    exact asymptotic variance. For skewed or fat-tailed returns it is an
+    approximation: the cross-moments a correlated non-normal process adds are
+    not observable from these inputs, and the suite measures the formula only
+    under normal innovations.
+    """
     s, k = check_shape(skewness, kurtosis)
     sr = float(sharpe)
     if not math.isfinite(sr):
         raise ValidationError(f"sharpe must be finite, got {sr!r}")
-    # Non-negative whenever check_shape passes: it is at least (skew * SR / 2 - 1)**2.
-    return max(1.0 - s * sr + (k - 1.0) / 4.0 * sr * sr, 0.0)
+    mean_factor, dispersion_factor = serial_variance_factors(autocorrelations)
+    term = mean_factor * (1.0 - s * sr) + dispersion_factor * (k - 1.0) / 4.0 * sr * sr
+    if mean_factor == 1.0 and dispersion_factor == 1.0:
+        # Non-negative whenever check_shape passes: it is at least (skew * SR / 2 - 1)**2.
+        return max(term, 0.0)
+    if not term > 0.0:
+        raise ValidationError(
+            f"skewness {s:g} and kurtosis {k:g} with these autocorrelations give the "
+            f"Sharpe estimator a variance term of {term:g}; the shape terms are scaled "
+            "separately under serial correlation and at this skewness the approximation "
+            "has no positive value, so there is no standard error to report"
+        )
+    return term
 
 
 def sharpe_standard_error(
@@ -130,11 +199,16 @@ def sharpe_standard_error(
     *,
     skewness: float = 0.0,
     kurtosis: float = 3.0,
+    autocorrelations: ArrayLike = (),
 ) -> float:
-    """Asymptotic standard error of a per-period Sharpe ratio estimated from ``n`` periods."""
+    """Asymptotic standard error of a per-period Sharpe ratio estimated from ``n`` periods.
+
+    ``autocorrelations`` are ``rho_1, rho_2, ...`` of the returns; see
+    :func:`sharpe_variance_term` for what they change.
+    """
     if n < 2:
         raise InsufficientDataError(f"n must be at least 2, got {n}")
-    return math.sqrt(sharpe_variance_term(sharpe, skewness, kurtosis) / n)
+    return math.sqrt(sharpe_variance_term(sharpe, skewness, kurtosis, autocorrelations) / n)
 
 
 def _excess(returns: ArrayLike, risk_free: float | ArrayLike) -> FloatArray:
@@ -191,13 +265,24 @@ class SharpeRatio:
     kurtosis: float
     periods_per_year: float | None = None
 
-    def standard_error(self, method: Method = "mertens") -> float:
-        """Per-period standard error; ``"normal"`` ignores the observed skew and kurtosis."""
+    def standard_error(
+        self, method: Method = "mertens", *, autocorrelations: ArrayLike = ()
+    ) -> float:
+        """Per-period standard error; ``"normal"`` ignores the observed skew and kurtosis.
+
+        ``autocorrelations`` (``rho_1, rho_2, ...`` of the returns) widen it for
+        serially correlated returns under either method; see
+        :func:`sharpe_variance_term`.
+        """
         if method == "normal":
-            return sharpe_standard_error(self.value, self.n)
+            return sharpe_standard_error(self.value, self.n, autocorrelations=autocorrelations)
         if method == "mertens":
             return sharpe_standard_error(
-                self.value, self.n, skewness=self.skewness, kurtosis=self.kurtosis
+                self.value,
+                self.n,
+                skewness=self.skewness,
+                kurtosis=self.kurtosis,
+                autocorrelations=autocorrelations,
             )
         raise ValidationError(f"method must be 'normal' or 'mertens', got {method!r}")
 
@@ -205,17 +290,29 @@ class SharpeRatio:
     def annualised(self) -> float:
         return self.value * self._scale()
 
-    def annualised_standard_error(self, method: Method = "mertens") -> float:
-        return self.standard_error(method) * self._scale()
+    def annualised_standard_error(
+        self, method: Method = "mertens", *, autocorrelations: ArrayLike = ()
+    ) -> float:
+        return self.standard_error(method, autocorrelations=autocorrelations) * self._scale()
 
     def confidence_interval(
-        self, level: float = 0.95, method: Method = "mertens", *, annualise: bool = False
+        self,
+        level: float = 0.95,
+        method: Method = "mertens",
+        *,
+        annualise: bool = False,
+        autocorrelations: ArrayLike = (),
     ) -> tuple[float, float]:
-        """Two-sided normal-approximation interval for the true Sharpe ratio."""
+        """Two-sided normal-approximation interval for the true Sharpe ratio.
+
+        Annualising scales the per-period interval by ``sqrt(periods_per_year)``
+        whatever ``autocorrelations`` are: they widen the interval, and moving
+        its centre is :func:`autocorrelation_adjusted_sharpe`'s job.
+        """
         check_probability(level, "level")
         z = _NORMAL.inv_cdf(0.5 + level / 2.0)
         scale = self._scale() if annualise else 1.0
-        half = z * self.standard_error(method) * scale
+        half = z * self.standard_error(method, autocorrelations=autocorrelations) * scale
         centre = self.value * scale
         return centre - half, centre + half
 

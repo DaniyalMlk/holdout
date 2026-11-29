@@ -94,7 +94,7 @@ about the BLAS underneath.
 python examples/evidence.py     # all ten, non-zero if a figure moves
 ```
 
-Behind them: 1,208 tests on Python 3.10 through 3.13, with SciPy used in the
+Behind them: 1,238 tests on Python 3.10 through 3.13, with SciPy used in the
 suite as an independent reference and never as an implementation.
 
 ## Install
@@ -465,6 +465,48 @@ The last two rows are the practical point. Selecting the best of fifty
 backtests makes a coin flip look like a discovery nine times out of ten; and
 even an annualised Sharpe ratio above 3, hidden among forty-nine others, only
 survives deflation half the time on two years of data.
+
+**Serially correlated returns.** Every test here takes `autocorrelations`,
+the record's `rho_1, rho_2, ...`, and with none given it is the independent
+case to the bit. Smoothed marks and illiquid holdings carry fewer independent
+observations than they have rows, and the probability is too confident until
+it is told so:
+
+```python
+from holdout import (
+    autocorrelation,
+    minimum_track_record_length,
+    probabilistic_sharpe_ratio,
+    serial_variance_factors,
+)
+
+rho = [0.4, 0.16, 0.064]  # an AR(1) at 0.4, three lags; or autocorrelation(returns, 3)
+probabilistic_sharpe_ratio(0.05, 1000)                        # 0.943
+probabilistic_sharpe_ratio(0.05, 1000, autocorrelations=rho)  # 0.854
+minimum_track_record_length(0.05)                             # 1,085 periods
+minimum_track_record_length(0.05, autocorrelations=rho)       # 2,436 periods
+serial_variance_factors(rho)                                  # (2.248, 1.379)
+```
+
+The design decision is that there are two factors and not one. The estimator's
+variance has a part from the sample mean and a part from the sample standard
+deviation, and serial correlation inflates them differently: the first by
+`1 + 2 * sum(rho_k)`, the second by `1 + 2 * sum(rho_k**2)`. For Gaussian
+returns that is the exact asymptotic variance, and against 4,000 simulated
+AR(1) records at six combinations of correlation and ratio it is within 5%,
+where the independent formula is 22% or more out. Scaling the whole variance by
+the mean's factor, the obvious shortcut, puts the standard error 17% too high
+at a per-period ratio of 1.5. A 95% interval built from each record's own ten
+estimated lags covers 94.6% of 2,000 records at a correlation of 0.5; the
+independent interval covers 74.6%.
+
+For skewed or fat-tailed returns the shape terms are scaled by the same two
+factors, which is an approximation: the cross-moments a correlated non-normal
+process adds cannot be read from a skewness and a kurtosis, and the formula is
+measured only under normal innovations. `SharpeRatio`'s standard error and
+interval take the same argument, and `holdout sharpe --lags N` estimates `N`
+lags from each column and widens the interval, `psr(0)` and the minimum track
+record together.
 
 One detail worth knowing: the paper's 0.9004 is computed from the unrounded
 benchmark 0.113172. Recomputing from the printed 0.1132 gives 0.90026. The
@@ -1298,10 +1340,6 @@ fails, and so does a line that stops being here.
   `selection_inference` and `conditional_interval` cannot be given one, so the
   interval for a sweep over neighbouring parameters is computed as though they
   were unrelated.
-- **The Sharpe tests take no serial correlation.** `probabilistic_sharpe_ratio`,
-  `deflated_sharpe_ratio` and `minimum_track_record_length` correct for skewness
-  and kurtosis and have no argument for the autocorrelation that
-  `serial_correlation_factor` measures.
 - **There is one drawdown law, and it is Brownian.** `assess_drawdown` reads a
   record only through its drift and volatility, so a fat-tailed record, or the
   same returns in another order, owes the same drawdown to luck.
@@ -1312,7 +1350,7 @@ fails, and so does a line that stops being here.
 | --- | --- |
 | `series` | input validation for return series and matrices |
 | `moments` | skewness, raw kurtosis, autocorrelation |
-| `sharpe` | Sharpe ratio, Lo and Mertens standard errors, Lo's serial-correlation factor |
+| `sharpe` | Sharpe ratio, Lo and Mertens standard errors, Lo's serial-correlation factor, the variance factors under serial correlation |
 | `financing` | excess returns, both conventions, the rate conversion, the levered case |
 | `deflated` | probabilistic and deflated Sharpe ratios, minimum track record, expected maximum |
 | `trials` | effective number of independent trials |

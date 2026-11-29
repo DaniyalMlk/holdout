@@ -32,6 +32,7 @@ from .financing import (
 )
 from .io import ReturnTable, read_returns_csv, write_returns_csv
 from .mcs import Statistic, model_confidence_set
+from .moments import autocorrelation
 from .pairwise import sharpe_difference
 from .pbo import probability_of_backtest_overfitting
 from .selection import selection_inference
@@ -267,14 +268,22 @@ def _cmd_sharpe(args: argparse.Namespace) -> int:
     for name in names:
         x = table.column(name)
         est = estimate_sharpe(x, periods_per_year=ppy)
-        lo, hi = est.confidence_interval(0.95, annualise=True)
+        rho = autocorrelation(x, args.lags)
+        lo, hi = est.confidence_interval(0.95, annualise=True, autocorrelations=rho)
         psr = probabilistic_sharpe_ratio(
-            est.value, est.n, skewness=est.skewness, kurtosis=est.kurtosis
+            est.value,
+            est.n,
+            skewness=est.skewness,
+            kurtosis=est.kurtosis,
+            autocorrelations=rho,
         )
         try:
             mintrl = _years(
                 minimum_track_record_length(
-                    est.value, skewness=est.skewness, kurtosis=est.kurtosis
+                    est.value,
+                    skewness=est.skewness,
+                    kurtosis=est.kurtosis,
+                    autocorrelations=rho,
                 ),
                 ppy,
             )
@@ -295,7 +304,13 @@ def _cmd_sharpe(args: argparse.Namespace) -> int:
             ]
         )
     header = ["strategy", "sharpe", "95% interval", "lo-adj", "skew", "kurt", "psr(0)", "min track"]
-    print(f"{table.values.shape[0]} periods at {ppy:g} per year (annualised figures)\n")
+    serial = (
+        f"; the interval, psr(0) and min track allow for {args.lags} "
+        f"lag{'s' if args.lags != 1 else ''} of autocorrelation"
+        if args.lags
+        else ""
+    )
+    print(f"{table.values.shape[0]} periods at {ppy:g} per year (annualised figures{serial})\n")
     print(_table(rows, header))
     return 0
 
@@ -894,6 +909,15 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("sharpe", help="Sharpe ratio inference for each column")
     with_file(p)
     p.add_argument("--column", help="only this strategy")
+    p.add_argument(
+        "--lags",
+        type=int,
+        default=0,
+        help=(
+            "autocorrelation lags, estimated from each column, that the interval, "
+            "psr(0) and the minimum track record allow for (default: 0, independent returns)"
+        ),
+    )
     p.set_defaults(func=_cmd_sharpe)
 
     p = sub.add_parser("deflate", help="deflated Sharpe ratio of the best column")

@@ -62,16 +62,24 @@ def probabilistic_sharpe_ratio(
     benchmark: float = 0.0,
     skewness: float = 0.0,
     kurtosis: float = 3.0,
+    autocorrelations: ArrayLike = (),
 ) -> float:
     """Probability that the true per-period Sharpe ratio exceeds ``benchmark``.
 
     ``sharpe`` and ``benchmark`` are per period, ``n`` is the number of
     periods, ``kurtosis`` is raw. Uses ``n - 1`` as in the original paper.
+
+    ``autocorrelations`` are ``rho_1, rho_2, ...`` of the returns, and widen
+    (or, when negative, narrow) the estimator's variance as
+    :func:`holdout.sharpe.sharpe_variance_term` describes. Positively
+    autocorrelated returns -- smoothed marks, illiquid holdings -- carry fewer
+    independent observations than ``n``, and without them this probability is
+    too confident.
     """
     n = _check_n(n)
     if not math.isfinite(benchmark):
         raise ValidationError(f"benchmark must be finite, got {benchmark!r}")
-    term = sharpe_variance_term(sharpe, skewness, kurtosis)
+    term = sharpe_variance_term(sharpe, skewness, kurtosis, autocorrelations)
     if term == 0.0:
         # Degenerate two-point distributions only: the estimate has no error.
         return 1.0 if sharpe > benchmark else 0.0 if sharpe < benchmark else 0.5
@@ -86,14 +94,16 @@ def minimum_track_record_length(
     confidence: float = 0.95,
     skewness: float = 0.0,
     kurtosis: float = 3.0,
+    autocorrelations: ArrayLike = (),
 ) -> float:
     """Number of periods needed for ``PSR(benchmark)`` to reach ``confidence``.
 
     ``MinTRL = 1 + (1 - skew * SR + (kurt - 1) / 4 * SR**2) * (z / (SR - SR*))**2``.
     It is the inverse of :func:`probabilistic_sharpe_ratio` in ``n``, and a test
-    holds the two to each other. Undefined — and an error — when the observed
-    ratio does not exceed the benchmark, since no amount of data at that ratio
-    would establish that it does.
+    holds the two to each other, with and without ``autocorrelations``.
+    Undefined — and an error — when the observed ratio does not exceed the
+    benchmark, since no amount of data at that ratio would establish that it
+    does.
     """
     check_probability(confidence, "confidence")
     if not sharpe > benchmark:
@@ -102,7 +112,7 @@ def minimum_track_record_length(
             "no track record length makes it significant"
         )
     z = _NORMAL.inv_cdf(confidence)
-    term = sharpe_variance_term(sharpe, skewness, kurtosis)
+    term = sharpe_variance_term(sharpe, skewness, kurtosis, autocorrelations)
     return 1.0 + term * (z / (sharpe - benchmark)) ** 2
 
 
@@ -182,6 +192,7 @@ def deflated_sharpe_ratio(
     kurtosis: float = 3.0,
     trials_mean: float = 0.0,
     method: MaximumMethod = "approximation",
+    autocorrelations: ArrayLike = (),
 ) -> float:
     """Probability that the selected strategy's true Sharpe ratio exceeds zero, after selection.
 
@@ -196,10 +207,19 @@ def deflated_sharpe_ratio(
     when the trials are known to have a mean of their own, and the selected
     strategy then has to clear the expected maximum of trials that already made
     money.
+
+    ``autocorrelations`` belong to the selected strategy's returns and change
+    only the width of its estimate, as in :func:`probabilistic_sharpe_ratio`;
+    the benchmark is the trials' expected maximum either way.
     """
     benchmark = expected_maximum_sharpe(n_trials, trials_variance, mean=trials_mean, method=method)
     return probabilistic_sharpe_ratio(
-        sharpe, n, benchmark=benchmark, skewness=skewness, kurtosis=kurtosis
+        sharpe,
+        n,
+        benchmark=benchmark,
+        skewness=skewness,
+        kurtosis=kurtosis,
+        autocorrelations=autocorrelations,
     )
 
 
