@@ -95,7 +95,7 @@ about the BLAS underneath.
 python examples/evidence.py     # all eleven, non-zero if a figure moves
 ```
 
-Behind them: 1,238 tests on Python 3.10 through 3.13, with SciPy used in the
+Behind them: 1,246 tests on Python 3.10 through 3.13, with SciPy used in the
 suite as an independent reference and never as an implementation.
 
 ## Install
@@ -508,6 +508,13 @@ measured only under normal innovations. `SharpeRatio`'s standard error and
 interval take the same argument, and `holdout sharpe --lags N` estimates `N`
 lags from each column and widens the interval, `psr(0)` and the minimum track
 record together.
+
+`deflate_trials(trials, lags=N)` does the same for the winner of a search: the
+lags come from the selected column and widen both the probabilistic and the
+deflated figure, while the selection and the benchmark, which belong to the
+search, do not move. `holdout deflate --lags N` prints the autocorrelations it
+used. Nineteen noise trials and one winner smoothed to an AR(1) at 0.5 deflate
+to 0.947 read as independent and to 0.822 once three lags are allowed for.
 
 One detail worth knowing: the paper's 0.9004 is computed from the unrounded
 benchmark 0.113172. Recomputing from the printed 0.1132 gives 0.90026. The
