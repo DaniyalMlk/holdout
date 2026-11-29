@@ -1185,3 +1185,24 @@ small positive correlations, which no variance can. The term refuses that
 rather than clamp it to zero, since a zero variance would be reported as
 certainty.
 
+## Phase 32 — The winner of a search is a record too
+
+Follows phase 31, which gave the probabilities an `autocorrelations` argument
+and left `deflate_trials`, the entry point that starts from a returns matrix,
+without one.
+
+- [x] `deflate_trials(..., lags=N)` estimates the selected column's
+      autocorrelations and passes them to both figures, and `DeflatedSharpe`
+      records them
+- [x] Selection, ratio and benchmark unchanged by them, asserted field by
+      field; `lags=0` equal to the previous result as a whole
+- [x] `holdout deflate --lags N`, printing the autocorrelations it used
+
+### What the lags do not touch
+
+The benchmark is the expected maximum of the trials' ratios, and it is a fact
+about the search: how many attempts and how spread out they were. Serial
+correlation in the record that happened to win changes how precisely that one
+ratio is known, and so the probability that it clears the benchmark, but not
+the benchmark itself.
+

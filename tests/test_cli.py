@@ -861,3 +861,48 @@ def test_sharpe_lags_default_is_the_independent_table(
 def test_sharpe_refuses_negative_lags(sample: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["sharpe", str(sample / "sweep.csv"), "--lags", "-1"]) == 2
     assert "max_lag must be non-negative" in capsys.readouterr().err
+
+
+def _figure(out: str, label: str) -> float:
+    line = next(line for line in out.splitlines() if line.startswith(label))
+    return float(line.split()[1])
+
+
+def test_deflate_lags_lower_both_figures_for_a_smoothed_winner(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Nineteen noise trials and one winner smoothed to an AR(1) at 0.5.
+
+    Selection, ratio and benchmark print identically with and without lags;
+    the deflated probability falls, from 0.997 to 0.955 on this seed, and the
+    autocorrelations used are printed. The probabilistic figure is 1.000 to
+    the three places printed either way, so it is only held not to rise.
+    """
+    import numpy as np
+
+    rng = np.random.default_rng(21)
+    noise = rng.standard_normal((1500, 19)) * 0.01
+    shocks = rng.standard_normal(1500) * np.sqrt(0.75)
+    winner = np.empty(1500)
+    winner[0] = rng.standard_normal()
+    for t in range(1, 1500):
+        winner[t] = 0.5 * winner[t - 1] + shocks[t]
+    matrix = np.column_stack([noise, winner * 0.01 + 0.0012])
+    path = tmp_path / "sweep.csv"
+    header = "day," + ",".join(f"r{j}" for j in range(20)) + "\n"
+    rows = "".join(
+        f"{i}," + ",".join(repr(float(v)) for v in row) + "\n" for i, row in enumerate(matrix)
+    )
+    path.write_text(header + rows, encoding="utf-8")
+    plain = run(capsys, "deflate", str(path))
+    lagged = run(capsys, "deflate", str(path), "--lags", "3")
+    assert plain.splitlines()[:5] == lagged.splitlines()[:5]
+    assert "autocorrelation" not in plain
+    assert "allowed for in both" in lagged
+    assert _figure(lagged, "probabilistic:") <= _figure(plain, "probabilistic:")
+    assert _figure(lagged, "deflated:") < _figure(plain, "deflated:")
+
+
+def test_deflate_refuses_negative_lags(sample: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["deflate", str(sample / "sweep.csv"), "--lags", "-1"]) == 2
+    assert "lags must be a non-negative integer" in capsys.readouterr().err
