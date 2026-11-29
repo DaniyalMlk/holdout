@@ -1146,3 +1146,40 @@ differ in where the sequence stops. On fifteen borderline samples the sum
 stopped later every time it differed, giving the smaller set on eight and the
 same set on seven, because a sum over 45 squared pairs accumulates gaps that no
 single pair is large enough to show.
+
+## Phase 31 — Sharpe inference under serial correlation
+
+Closes the second line of phase 26's list.
+
+- [x] `serial_variance_factors`, the long-run factors for the sample mean and
+      the sample standard deviation, refusing a set of autocorrelations no
+      process could have
+- [x] `sharpe_variance_term` and `sharpe_standard_error` take
+      `autocorrelations` and scale each share of the variance by its own
+      factor; with none given the result is the same float as before
+- [x] Checked against 4,000 simulated Gaussian AR(1) records at correlations of
+      0.3, -0.3 and 0.6, and by the coverage of intervals built from each
+      record's own estimated lags
+- [x] `probabilistic_sharpe_ratio`, `minimum_track_record_length` and
+      `deflated_sharpe_ratio` take the same argument, and MinTRL stays the
+      exact inverse of PSR with it
+- [x] `SharpeRatio`'s standard error and interval take it too, so one row of
+      `holdout sharpe --lags N` agrees with itself
+- [x] The known-gaps line and its predicate removed together
+
+### Two factors, not one
+
+The shortcut is to divide `n` by the mean's long-run factor and leave the rest
+of the formula alone. At the per-period ratios real records have the mean's
+share dominates and the shortcut is close. At a per-period ratio of 1.5 and a
+correlation of 0.6 it puts the standard error 17% above the simulated one,
+because the standard deviation's share is inflated by the squared
+autocorrelations and not the autocorrelations themselves.
+
+### Where the approximation stops
+
+Scaled separately, the two shares can cross zero for a skewed record with many
+small positive correlations, which no variance can. The term refuses that
+rather than clamp it to zero, since a zero variance would be reported as
+certainty.
+
