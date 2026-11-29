@@ -444,7 +444,7 @@ def _cmd_deflate(args: argparse.Namespace) -> int:
         for m in ("average", "eigenvalue", "participation")
     }
     n_trials = float(x.shape[1]) if args.effective == "none" else counts[args.effective]
-    result = deflate_trials(x, n_trials=n_trials)
+    result = deflate_trials(x, n_trials=n_trials, lags=args.lags)
     root = math.sqrt(args.periods_per_year)
     print(f"{x.shape[1]} trials over {x.shape[0]} periods")
     print(
@@ -459,6 +459,9 @@ def _cmd_deflate(args: argparse.Namespace) -> int:
         f"probabilistic:     {result.probabilistic:.3f}  (P[true sharpe > 0], ignoring the search)"
     )
     print(f"deflated:          {result.deflated:.3f}  (the same, after the search)")
+    if args.lags:
+        rho = ", ".join(f"{r:.2f}" for r in result.autocorrelations)
+        print(f"autocorrelation:   {rho}  (the selected record's, allowed for in both)")
     return 0
 
 
@@ -927,6 +930,15 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["eigenvalue", "average", "participation", "none"],
         default="eigenvalue",
         help="how to count correlated trials (default: eigenvalue)",
+    )
+    p.add_argument(
+        "--lags",
+        type=int,
+        default=0,
+        help=(
+            "autocorrelation lags, estimated from the selected column, that both "
+            "probabilities allow for (default: 0, independent returns)"
+        ),
     )
     p.set_defaults(func=_cmd_deflate)
 
