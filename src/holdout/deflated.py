@@ -28,6 +28,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from .exceptions import InsufficientDataError, ValidationError
+from .moments import autocorrelation
 from .series import as_matrix, check_probability
 from .sharpe import SharpeRatio, estimate_sharpe, sharpe_variance_term
 
@@ -225,7 +226,11 @@ def deflated_sharpe_ratio(
 
 @dataclass(frozen=True)
 class DeflatedSharpe:
-    """The deflated Sharpe ratio of the best of a set of trials, with its inputs."""
+    """The deflated Sharpe ratio of the best of a set of trials, with its inputs.
+
+    ``autocorrelations`` are the selected record's ``rho_1 .. rho_lags`` that
+    both probabilities allowed for, and empty when none were asked for.
+    """
 
     selected: int
     estimate: SharpeRatio
@@ -235,6 +240,7 @@ class DeflatedSharpe:
     expected_maximum: float
     probabilistic: float
     deflated: float
+    autocorrelations: tuple[float, ...]
 
 
 def deflate_trials(
@@ -243,6 +249,7 @@ def deflate_trials(
     selected: int | None = None,
     n_trials: float | None = None,
     method: MaximumMethod = "approximation",
+    lags: int = 0,
 ) -> DeflatedSharpe:
     """Deflate the best column of a ``(periods, trials)`` matrix of trial returns.
 
@@ -254,6 +261,12 @@ def deflate_trials(
     The mean of the trial ratios is set to zero rather than estimated, as in
     the paper's null of no skill; the variance is the sample variance of the
     trial ratios.
+
+    ``lags`` autocorrelations are estimated from the selected column and widen
+    both the probabilistic and the deflated figure, as
+    :func:`probabilistic_sharpe_ratio` describes. They change neither which
+    column is selected nor the benchmark, which are about the search and not
+    about the record that won it. Zero, the default, is the independent case.
     """
     matrix = as_matrix(returns, min_columns=2)
     ratios = np.array([estimate_sharpe(matrix[:, j]).value for j in range(matrix.shape[1])])
@@ -263,12 +276,19 @@ def deflate_trials(
     trials = float(matrix.shape[1]) if n_trials is None else float(n_trials)
     if not trials >= 1.0:
         raise ValidationError(f"n_trials must be at least 1, got {trials}")
+    if int(lags) != lags or lags < 0:
+        raise ValidationError(f"lags must be a non-negative integer, got {lags!r}")
     estimate = estimate_sharpe(matrix[:, column])
+    rho = autocorrelation(matrix[:, column], int(lags))
     variance = float(np.var(ratios, ddof=1))
     # Non-integer effective counts are rounded for the order-statistic formula.
     expected = expected_maximum_sharpe(max(1, round(trials)), variance, method=method)
     psr = probabilistic_sharpe_ratio(
-        estimate.value, estimate.n, skewness=estimate.skewness, kurtosis=estimate.kurtosis
+        estimate.value,
+        estimate.n,
+        skewness=estimate.skewness,
+        kurtosis=estimate.kurtosis,
+        autocorrelations=rho,
     )
     dsr = probabilistic_sharpe_ratio(
         estimate.value,
@@ -276,6 +296,7 @@ def deflate_trials(
         benchmark=expected,
         skewness=estimate.skewness,
         kurtosis=estimate.kurtosis,
+        autocorrelations=rho,
     )
     return DeflatedSharpe(
         selected=column,
@@ -286,4 +307,5 @@ def deflate_trials(
         expected_maximum=expected,
         probabilistic=psr,
         deflated=dsr,
+        autocorrelations=tuple(float(r) for r in rho),
     )

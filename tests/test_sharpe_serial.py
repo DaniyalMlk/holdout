@@ -19,6 +19,7 @@ from scipy import stats
 
 from holdout import (
     ValidationError,
+    deflate_trials,
     deflated_sharpe_ratio,
     estimate_sharpe,
     expected_maximum_sharpe,
@@ -252,3 +253,56 @@ def test_estimate_interval_widens_about_the_same_centre() -> None:
     assert wide_lo < lo < hi < wide_hi
     assert (wide_lo + wide_hi) / 2 == pytest.approx((lo + hi) / 2, rel=1e-12)
     assert estimate.confidence_interval(autocorrelations=()) == estimate.confidence_interval()
+
+
+# --- from a matrix of trials ------------------------------------------------ #
+
+
+def smoothed_sweep(seed: int) -> FloatArray:
+    """Nineteen independent noise trials and one smoothed winner, 1,500 periods."""
+    rng = np.random.default_rng(seed)
+    noise = rng.standard_normal((1500, 19)) * 0.01
+    winner = gaussian_ar1(1500, 0.5, 1, seed=seed + 1)[0] * 0.01 + 0.0012
+    return np.column_stack([noise, winner])
+
+
+def test_deflate_trials_without_lags_is_unchanged() -> None:
+    sweep = smoothed_sweep(21)
+    plain = deflate_trials(sweep)
+    zero = deflate_trials(sweep, lags=0)
+    assert plain == zero
+    assert zero.autocorrelations == ()
+
+
+def test_deflate_trials_lags_widen_both_figures_and_nothing_else() -> None:
+    sweep = smoothed_sweep(21)
+    plain = deflate_trials(sweep)
+    lagged = deflate_trials(sweep, lags=3)
+    assert lagged.selected == plain.selected == 19
+    assert lagged.estimate == plain.estimate
+    assert lagged.expected_maximum == plain.expected_maximum
+    rho = autocorrelation(sweep[:, 19], 3)
+    assert lagged.autocorrelations == tuple(float(r) for r in rho)
+    assert lagged.probabilistic == probabilistic_sharpe_ratio(
+        plain.estimate.value,
+        plain.estimate.n,
+        skewness=plain.estimate.skewness,
+        kurtosis=plain.estimate.kurtosis,
+        autocorrelations=rho,
+    )
+    assert lagged.deflated == probabilistic_sharpe_ratio(
+        plain.estimate.value,
+        plain.estimate.n,
+        benchmark=plain.expected_maximum,
+        skewness=plain.estimate.skewness,
+        kurtosis=plain.estimate.kurtosis,
+        autocorrelations=rho,
+    )
+    assert lagged.probabilistic < plain.probabilistic
+    assert lagged.deflated < plain.deflated
+
+
+@pytest.mark.parametrize("bad", [-1, 1.5])
+def test_deflate_trials_refuses_a_lag_count_that_is_not_one(bad: float) -> None:
+    with pytest.raises(ValidationError, match="lags"):
+        deflate_trials(smoothed_sweep(21), lags=bad)  # type: ignore[arg-type]
