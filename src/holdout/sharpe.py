@@ -265,13 +265,24 @@ class SharpeRatio:
     kurtosis: float
     periods_per_year: float | None = None
 
-    def standard_error(self, method: Method = "mertens") -> float:
-        """Per-period standard error; ``"normal"`` ignores the observed skew and kurtosis."""
+    def standard_error(
+        self, method: Method = "mertens", *, autocorrelations: ArrayLike = ()
+    ) -> float:
+        """Per-period standard error; ``"normal"`` ignores the observed skew and kurtosis.
+
+        ``autocorrelations`` (``rho_1, rho_2, ...`` of the returns) widen it for
+        serially correlated returns under either method; see
+        :func:`sharpe_variance_term`.
+        """
         if method == "normal":
-            return sharpe_standard_error(self.value, self.n)
+            return sharpe_standard_error(self.value, self.n, autocorrelations=autocorrelations)
         if method == "mertens":
             return sharpe_standard_error(
-                self.value, self.n, skewness=self.skewness, kurtosis=self.kurtosis
+                self.value,
+                self.n,
+                skewness=self.skewness,
+                kurtosis=self.kurtosis,
+                autocorrelations=autocorrelations,
             )
         raise ValidationError(f"method must be 'normal' or 'mertens', got {method!r}")
 
@@ -279,17 +290,29 @@ class SharpeRatio:
     def annualised(self) -> float:
         return self.value * self._scale()
 
-    def annualised_standard_error(self, method: Method = "mertens") -> float:
-        return self.standard_error(method) * self._scale()
+    def annualised_standard_error(
+        self, method: Method = "mertens", *, autocorrelations: ArrayLike = ()
+    ) -> float:
+        return self.standard_error(method, autocorrelations=autocorrelations) * self._scale()
 
     def confidence_interval(
-        self, level: float = 0.95, method: Method = "mertens", *, annualise: bool = False
+        self,
+        level: float = 0.95,
+        method: Method = "mertens",
+        *,
+        annualise: bool = False,
+        autocorrelations: ArrayLike = (),
     ) -> tuple[float, float]:
-        """Two-sided normal-approximation interval for the true Sharpe ratio."""
+        """Two-sided normal-approximation interval for the true Sharpe ratio.
+
+        Annualising scales the per-period interval by ``sqrt(periods_per_year)``
+        whatever ``autocorrelations`` are: they widen the interval, and moving
+        its centre is :func:`autocorrelation_adjusted_sharpe`'s job.
+        """
         check_probability(level, "level")
         z = _NORMAL.inv_cdf(0.5 + level / 2.0)
         scale = self._scale() if annualise else 1.0
-        half = z * self.standard_error(method) * scale
+        half = z * self.standard_error(method, autocorrelations=autocorrelations) * scale
         centre = self.value * scale
         return centre - half, centre + half
 

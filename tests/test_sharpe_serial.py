@@ -20,6 +20,7 @@ from scipy import stats
 from holdout import (
     ValidationError,
     deflated_sharpe_ratio,
+    estimate_sharpe,
     expected_maximum_sharpe,
     minimum_track_record_length,
     probabilistic_sharpe_ratio,
@@ -224,3 +225,30 @@ def test_a_skew_the_approximation_cannot_carry_is_refused() -> None:
     with pytest.raises(ValidationError, match="no standard error"):
         sharpe_variance_term(1.0, 4.0, 17.0, [0.2] * 20)
     assert sharpe_variance_term(1.0, 4.0, 17.0) >= 0.0
+
+
+# --- the estimate's own interval ------------------------------------------ #
+
+
+def test_estimate_interval_widens_about_the_same_centre() -> None:
+    record = gaussian_ar1(2520, 0.4, 1, seed=14)[0] * 0.01 + 0.0005
+    estimate = estimate_sharpe(record, periods_per_year=252)
+    lags = autocorrelation(record, 5)
+    for method in ("normal", "mertens"):
+        iid = estimate.standard_error(method)
+        serial = estimate.standard_error(method, autocorrelations=lags)
+        term = sharpe_variance_term(
+            estimate.value,
+            *((0.0, 3.0) if method == "normal" else (estimate.skewness, estimate.kurtosis)),
+            lags,
+        )
+        assert serial == pytest.approx(math.sqrt(term / estimate.n), rel=1e-15)
+        assert serial > iid
+        assert estimate.annualised_standard_error(method, autocorrelations=lags) == pytest.approx(
+            serial * math.sqrt(252), rel=1e-15
+        )
+    lo, hi = estimate.confidence_interval(annualise=True)
+    wide_lo, wide_hi = estimate.confidence_interval(annualise=True, autocorrelations=lags)
+    assert wide_lo < lo < hi < wide_hi
+    assert (wide_lo + wide_hi) / 2 == pytest.approx((lo + hi) / 2, rel=1e-12)
+    assert estimate.confidence_interval(autocorrelations=()) == estimate.confidence_interval()

@@ -268,8 +268,8 @@ def _cmd_sharpe(args: argparse.Namespace) -> int:
     for name in names:
         x = table.column(name)
         est = estimate_sharpe(x, periods_per_year=ppy)
-        lo, hi = est.confidence_interval(0.95, annualise=True)
         rho = autocorrelation(x, args.lags)
+        lo, hi = est.confidence_interval(0.95, annualise=True, autocorrelations=rho)
         psr = probabilistic_sharpe_ratio(
             est.value,
             est.n,
@@ -305,8 +305,8 @@ def _cmd_sharpe(args: argparse.Namespace) -> int:
         )
     header = ["strategy", "sharpe", "95% interval", "lo-adj", "skew", "kurt", "psr(0)", "min track"]
     serial = (
-        f"; psr(0) and min track allow for {args.lags} lag{'s' if args.lags != 1 else ''} "
-        "of autocorrelation"
+        f"; the interval, psr(0) and min track allow for {args.lags} "
+        f"lag{'s' if args.lags != 1 else ''} of autocorrelation"
         if args.lags
         else ""
     )
@@ -914,8 +914,8 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=0,
         help=(
-            "autocorrelation lags, estimated from each column, that psr(0) and the "
-            "minimum track record allow for (default: 0, independent returns)"
+            "autocorrelation lags, estimated from each column, that the interval, "
+            "psr(0) and the minimum track record allow for (default: 0, independent returns)"
         ),
     )
     p.set_defaults(func=_cmd_sharpe)

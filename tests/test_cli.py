@@ -812,9 +812,9 @@ def test_sharpe_lags_widen_a_smoothed_record(
 
     Same returns, same Sharpe ratio, same skew and kurtosis: only the two
     columns the lags are for move, and they move the way serial correlation
-    says. On this seed the minimum record goes from 1.0 to 3.8 years and the
-    probability from 1.000 to 0.996, which at a Sharpe ratio this large is
-    still near certainty.
+    says. On this seed the minimum record goes from 1.0 to 3.8 years, the
+    interval from [1.06, 2.31] to [0.44, 2.93], and the probability from 1.000
+    to 0.996, which at a Sharpe ratio this large is still near certainty.
     """
     import numpy as np
 
@@ -832,9 +832,18 @@ def test_sharpe_lags_widen_a_smoothed_record(
     )
     plain = run(capsys, "sharpe", str(path))
     lagged = run(capsys, "sharpe", str(path), "--lags", "5")
-    assert "allow for 5 lags of autocorrelation" in lagged
+    assert "the interval, psr(0) and min track allow for 5 lags of autocorrelation" in lagged
     assert "autocorrelation" not in plain
-    assert plain.strip().splitlines()[-1].split()[:6] == lagged.strip().splitlines()[-1].split()[:6]
+    plain_row = plain.strip().splitlines()[-1].split()
+    lagged_row = lagged.strip().splitlines()[-1].split()
+    # Name, ratio, the Lo-adjusted ratio, skew and kurtosis do not move ...
+    for column in (0, 1, 4, 5, 6):
+        assert plain_row[column] == lagged_row[column]
+    # ... and the interval keeps its centre and widens.
+    lo, hi = float(plain_row[2].strip("[,")), float(plain_row[3].strip("]"))
+    lagged_lo, lagged_hi = float(lagged_row[2].strip("[,")), float(lagged_row[3].strip("]"))
+    assert lagged_lo < lo < hi < lagged_hi
+    assert (lagged_lo + lagged_hi) / 2 == pytest.approx((lo + hi) / 2, abs=0.006)
     psr, track = _psr_and_track(plain)
     lagged_psr, lagged_track = _psr_and_track(lagged)
     assert lagged_psr < psr
