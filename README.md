@@ -17,10 +17,10 @@ See [ROADMAP.md](ROADMAP.md) for the build order.
 ## What is checked, and against what
 
 That claim is worth only as much as the evidence, so here it is before the
-install line. Six of these ten compare the library against a reference that
+install line. Seven of these eleven compare the library against a reference that
 shares no derivation with it, two are claims the library has to hold against
 itself, and the last two are results rather than checks: they are the case for
-the library existing at all. All ten are produced by `examples/evidence.py`,
+the library existing at all. All eleven are produced by `examples/evidence.py`,
 which runs in CI and exits non-zero if any of them moves:
 
 | Check | Result |
@@ -29,6 +29,7 @@ which runs in CI and exits non-zero if any of them moves:
 | Expected maximum of n normals against quadrature, n = 2 to 10^6 | agree to 1e-10 |
 | Skewness and kurtosis against scipy.stats, both bias conventions | agree to 1e-12 |
 | Lo's eta(q) against its AR(1) closed form, eight cases | exact |
+| Sharpe standard error under AR(1) correlation against simulation, six cases | within 5% in all six, where the independent formula is 20% or more out |
 | CPCV path count against k/N x C(N, k), every N up to 12 | exact |
 | Log normal upper tail against scipy.stats.norm.logsf, z = 0.01 to 400 | agree to 1e-14 relative, past where the tail itself underflows |
 | The two excess-return conventions, constant rate, five rates to 40% | agree to 1e-12 relative, which is the identity they are |
@@ -91,7 +92,7 @@ integer, where the estimator steps, so a third decimal place would be a fact
 about the BLAS underneath.
 
 ```bash
-python examples/evidence.py     # all ten, non-zero if a figure moves
+python examples/evidence.py     # all eleven, non-zero if a figure moves
 ```
 
 Behind them: 1,238 tests on Python 3.10 through 3.13, with SciPy used in the
