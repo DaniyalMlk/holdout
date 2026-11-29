@@ -1298,10 +1298,6 @@ fails, and so does a line that stops being here.
   `selection_inference` and `conditional_interval` cannot be given one, so the
   interval for a sweep over neighbouring parameters is computed as though they
   were unrelated.
-- **The Sharpe tests take no serial correlation.** `probabilistic_sharpe_ratio`,
-  `deflated_sharpe_ratio` and `minimum_track_record_length` correct for skewness
-  and kurtosis and have no argument for the autocorrelation that
-  `serial_correlation_factor` measures.
 - **There is one drawdown law, and it is Brownian.** `assess_drawdown` reads a
   record only through its drift and volatility, so a fat-tailed record, or the
   same returns in another order, owes the same drawdown to luck.

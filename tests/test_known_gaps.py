@@ -32,9 +32,6 @@ import pytest
 from holdout import (
     assess_drawdown,
     conditional_interval,
-    deflated_sharpe_ratio,
-    minimum_track_record_length,
-    probabilistic_sharpe_ratio,
     selection_coverage,
     selection_inference,
 )
@@ -61,34 +58,6 @@ def the_selection_interval_assumes_independence() -> None:
     with pytest.raises(TypeError, match="correlation"):
         selection_inference([0.1, 0.2], [0.05, 0.05], correlation=0.5)  # type: ignore[call-arg]
     selection_inference([0.1, 0.2], [0.05, 0.05])
-
-
-def the_sharpe_tests_take_no_serial_correlation() -> None:
-    """Exactly these arguments, so an autocorrelation input under any name fails."""
-    assert parameters(probabilistic_sharpe_ratio) == (
-        "sharpe",
-        "n",
-        "benchmark",
-        "skewness",
-        "kurtosis",
-    )
-    assert parameters(deflated_sharpe_ratio) == (
-        "sharpe",
-        "n",
-        "n_trials",
-        "trials_variance",
-        "skewness",
-        "kurtosis",
-        "trials_mean",
-        "method",
-    )
-    assert parameters(minimum_track_record_length) == (
-        "sharpe",
-        "benchmark",
-        "confidence",
-        "skewness",
-        "kurtosis",
-    )
 
 
 def the_drawdown_law_is_brownian() -> None:
@@ -120,10 +89,6 @@ GAPS: tuple[tuple[str, Callable[[], None]], ...] = (
     (
         "The selection interval assumes independent candidates.",
         the_selection_interval_assumes_independence,
-    ),
-    (
-        "The Sharpe tests take no serial correlation.",
-        the_sharpe_tests_take_no_serial_correlation,
     ),
     (
         "There is one drawdown law, and it is Brownian.",

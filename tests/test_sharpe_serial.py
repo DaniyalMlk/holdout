@@ -19,6 +19,10 @@ from scipy import stats
 
 from holdout import (
     ValidationError,
+    deflated_sharpe_ratio,
+    expected_maximum_sharpe,
+    minimum_track_record_length,
+    probabilistic_sharpe_ratio,
     serial_variance_factors,
     sharpe_standard_error,
 )
@@ -52,6 +56,8 @@ def test_ar1_factors_converge_to_the_closed_form() -> None:
 def test_impossible_autocorrelations_are_refused(bad: list[float]) -> None:
     with pytest.raises(ValidationError):
         serial_variance_factors(bad)
+    with pytest.raises(ValidationError):
+        probabilistic_sharpe_ratio(0.1, 500, autocorrelations=bad)
 
 
 # --- the special case, exactly --------------------------------------------- #
@@ -145,3 +151,76 @@ def test_interval_coverage_with_estimated_autocorrelations() -> None:
         iid_hits += abs(estimate - sharpe) <= z * iid
     assert 0.93 <= serial_hits / reps <= 0.97
     assert iid_hits / reps < 0.80
+
+
+# --- the tests that use it ------------------------------------------------- #
+
+
+def test_psr_by_hand_with_autocorrelations() -> None:
+    sr, n, bench, lags = 0.08, 750, 0.02, [0.2, 0.1]
+    term = (1 + 2 * 0.3) * 1 + (1 + 2 * 0.05) * 0.5 * sr * sr
+    z = (sr - bench) * math.sqrt(n - 1) / math.sqrt(term)
+    got = probabilistic_sharpe_ratio(sr, n, benchmark=bench, autocorrelations=lags)
+    assert got == pytest.approx(stats.norm.cdf(z), rel=1e-12)
+
+
+def test_positive_autocorrelation_makes_psr_less_confident() -> None:
+    iid = probabilistic_sharpe_ratio(0.06, 1000)
+    smoothed = probabilistic_sharpe_ratio(0.06, 1000, autocorrelations=[0.4])
+    alternating = probabilistic_sharpe_ratio(0.06, 1000, autocorrelations=[-0.3])
+    assert 0.5 < smoothed < iid < alternating < 1.0
+
+
+@pytest.mark.parametrize(
+    ("sr", "bench", "skew", "kurt", "conf", "lags"),
+    [
+        (0.1, 0.0, 0.0, 3.0, 0.95, [0.3]),
+        (0.08, 0.02, -1.2, 7.0, 0.99, [0.25, 0.1, 0.05]),
+        (0.3, 0.1, 0.5, 4.0, 0.9, [-0.2]),
+    ],
+)
+def test_minimum_track_record_length_still_inverts_psr(
+    sr: float, bench: float, skew: float, kurt: float, conf: float, lags: list[float]
+) -> None:
+    n = minimum_track_record_length(
+        sr, benchmark=bench, confidence=conf, skewness=skew, kurtosis=kurt, autocorrelations=lags
+    )
+    term = sharpe_variance_term(sr, skew, kurt, lags)
+    z = (sr - bench) * math.sqrt(n - 1) / math.sqrt(term)
+    assert stats.norm.cdf(z) == pytest.approx(conf, rel=1e-12)
+    ceiling = probabilistic_sharpe_ratio(
+        sr, math.ceil(n), benchmark=bench, skewness=skew, kurtosis=kurt, autocorrelations=lags
+    )
+    assert ceiling >= conf
+
+
+def test_positive_autocorrelation_lengthens_the_track_record_by_the_mean_factor() -> None:
+    """At a small ratio the extra length is very nearly the mean's long-run factor."""
+    iid = minimum_track_record_length(0.05)
+    smoothed = minimum_track_record_length(0.05, autocorrelations=[0.3])
+    assert (smoothed - 1) / (iid - 1) == pytest.approx(1.6, rel=1e-3)
+
+
+def test_deflated_sharpe_passes_autocorrelations_to_the_selected_estimate() -> None:
+    benchmark = expected_maximum_sharpe(50, 0.0004)
+    for lags in ([], [0.35, 0.1]):
+        deflated = deflated_sharpe_ratio(
+            0.12, 1250, n_trials=50, trials_variance=0.0004, autocorrelations=lags
+        )
+        direct = probabilistic_sharpe_ratio(0.12, 1250, benchmark=benchmark, autocorrelations=lags)
+        assert deflated == direct
+    assert deflated_sharpe_ratio(
+        0.12, 1250, n_trials=50, trials_variance=0.0004, autocorrelations=[0.35, 0.1]
+    ) < deflated_sharpe_ratio(0.12, 1250, n_trials=50, trials_variance=0.0004)
+
+
+def test_a_skew_the_approximation_cannot_carry_is_refused() -> None:
+    """Scaled separately, the two shares can cross zero at an extreme skew.
+
+    ``mean_factor * (1 - skew * SR)`` goes negative once ``skew * SR`` passes
+    one; independent returns are rescued by Pearson's bound on the kurtosis,
+    and correlated ones need the dispersion factor to be large enough too.
+    """
+    with pytest.raises(ValidationError, match="no standard error"):
+        sharpe_variance_term(1.0, 4.0, 17.0, [0.2] * 20)
+    assert sharpe_variance_term(1.0, 4.0, 17.0) >= 0.0
