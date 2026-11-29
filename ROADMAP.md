@@ -1166,6 +1166,8 @@ Closes the second line of phase 26's list.
 - [x] `SharpeRatio`'s standard error and interval take it too, so one row of
       `holdout sharpe --lags N` agrees with itself
 - [x] The known-gaps line and its predicate removed together
+- [x] A row of the front page's evidence table, failing if the formula leaves
+      its 5% band or the independent one enters it
 
 ### Two factors, not one
 
