@@ -8,8 +8,9 @@ stops being true quietly: the library changes, the suite stays green because
 nothing in it reads the document, and the front page goes on promising a
 precision the code no longer has.
 
-So the front page quotes what this prints. Seven checks, six of them against a
-reference that shares no derivation with the library:
+So the front page quotes what this prints. Eleven rows: seven against a
+reference that shares no derivation with the library, two that the library has
+to hold against itself, and two that are results rather than checks.
 
 1. The Bailey and López de Prado (2014) deflated-Sharpe worked example, run end
    to end and compared against the two figures the paper publishes.
@@ -18,13 +19,20 @@ reference that shares no derivation with the library:
 3. Skewness and kurtosis, against ``scipy.stats``, in both bias conventions.
 4. Lo's serial-correlation factor, against the closed form it reduces to when
    the returns are AR(1).
-5. The combinatorially-purged path count, against the combinatorial identity
+5. The Sharpe standard error under serial correlation, against the sampling
+   distribution of simulated AR(1) records.
+6. The combinatorially-purged path count, against the combinatorial identity
    ``k/N * C(N, k)``.
-6. The log of the normal upper tail, against ``scipy.stats.norm.logsf``, out to
+7. The log of the normal upper tail, against ``scipy.stats.norm.logsf``, out to
    where the tail itself has underflowed and only the log survives.
-7. And the one that is not a cross-check but the reason the library exists: the
-   best of fifty pure-noise strategies, scored by the probabilistic Sharpe
-   ratio and then by the deflated one.
+8. The two excess-return conventions, which must agree exactly for a constant
+   rate.
+9. The bound a validation tolerance actually accepts, which must be the
+   tolerance given.
+10. The reason the library exists: the best of fifty pure-noise strategies,
+    scored by the probabilistic Sharpe ratio and then by the deflated one.
+11. And its converse: a winner with a real edge that survives deflation on
+    gross returns and not once financing is charged.
 
 Every figure is reported as a *bound*, never as digits. Two implementations of
 the same quantity agree to within something; where exactly they stop agreeing
