@@ -1355,7 +1355,35 @@ the search costs a factor of 15.79 on the width
 ```
 
 Thirty moving averages over one series are close to being one strategy, and a
-margin of six hundredths of a standard error is them saying so.
+margin of six hundredths of a standard error is them saying so. Told how close,
+the command conditions on it:
+
+```bash
+holdout selected sample/trending.csv --correlated
+```
+
+```
+30 strategies over 2520 periods
+selected:          ma10_120
+runner-up:         ma5_180 at 1.03 annualised
+correlation:       0.70 between estimates on average (0.32 to 0.99)
+floor:             0.84 annualised, what is shared held fixed
+margin:            0.66 standard errors over the floor
+raw sharpe:        1.05 annualised
+median-unbiased:   0.83 annualised  (0.22 lower than the raw estimate)
+conditional 95%:  [-0.74, 1.63]  (2.36 wide)
+ignoring the search: [0.44, 1.65]  (1.21 wide)
+the search costs a factor of 1.94 on the width
+```
+
+The same winner, from the same file. Most of what lifted `ma10_120` lifted its
+neighbours too, so it cannot be what separated them: the margin that matters is
+eleven times larger, the median-unbiased Sharpe is positive, and the search
+costs a factor of 1.94 on the width rather than 15.79. The correlation is that
+of the Sharpe *estimates*, from `sharpe_correlation(returns)`, which is the
+returns' correlation pulled slightly towards zero by the ratios themselves
+(Jobson and Korkie, as corrected by Memmel); a simulation of 8,000 estimator
+pairs sits closer to it than to the returns' correlation.
 
 ### The log tail carries the module
 
@@ -1396,7 +1424,7 @@ fails, and so does a line that stops being here.
 | `sharpe` | Sharpe ratio, Lo and Mertens standard errors, Lo's serial-correlation factor, the variance factors under serial correlation |
 | `financing` | excess returns, both conventions, the rate conversion, the levered case |
 | `deflated` | probabilistic and deflated Sharpe ratios, minimum track record, expected maximum |
-| `trials` | effective number of independent trials |
+| `trials` | effective number of independent trials, the correlation of Sharpe estimates |
 | `multiple` | adjusted p-values, haircut Sharpe ratios, minimum t-statistic |
 | `pbo` | combinatorially symmetric cross-validation |
 | `splits` | walk-forward, purged k-fold, combinatorial purged CV, leakage audit |
@@ -1405,6 +1433,6 @@ fails, and so does a line that stops being here.
 | `spa` | Reality Check, SPA, Romano–Wolf |
 | `mcs` | model confidence set, both statistics |
 | `pairwise` | difference of two Sharpe ratios, Memmel and Ledoit–Wolf variances, Newey–West |
-| `selection` | the selected strategy's Sharpe conditional on its having been selected, and the stable normal log tail |
+| `selection` | the selected strategy's Sharpe conditional on its having been selected, correlated candidates included, and the stable normal log tail and mass |
 | `drawdown` | drawdown statistics, the exact maximum-drawdown law, calibrated limits |
 | `io`, `synthetic`, `cli` | CSV input, the sample sweeps, the `holdout` command |
