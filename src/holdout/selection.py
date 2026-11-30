@@ -110,6 +110,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from .exceptions import InsufficientDataError, ValidationError
 from .series import FloatArray
@@ -323,7 +324,7 @@ class Selected:
         return (self.estimate - self.threshold) / self.deviation
 
 
-def _correlation_matrix(correlation: Sequence[Sequence[float]], size: int) -> FloatArray:
+def _correlation_matrix(correlation: ArrayLike, size: int) -> FloatArray:
     """A validated correlation matrix for ``size`` estimates.
 
     :func:`holdout.trials.check_correlation` is the library's one reading of a
@@ -384,7 +385,7 @@ def _truncation(
 def select_best(
     estimates: Sequence[float],
     deviations: Sequence[float],
-    correlation: Sequence[Sequence[float]] | None = None,
+    correlation: ArrayLike | None = None,
 ) -> Selected:
     """The largest estimate, and the range it could have taken and still won.
 
@@ -674,7 +675,7 @@ def selection_inference(
     deviations: Sequence[float],
     level: float = 0.95,
     *,
-    correlation: Sequence[Sequence[float]] | None = None,
+    correlation: ArrayLike | None = None,
 ) -> SelectionInference:
     """Select the best record and say what its Sharpe ratio is worth.
 
