@@ -1206,3 +1206,42 @@ correlation in the record that happened to win changes how precisely that one
 ratio is known, and so the probability that it clears the benchmark, but not
 the benchmark itself.
 
+
+## Phase 33 — Correlated candidates, conditioned on
+
+Closes the first line of phase 26's known-gaps list: `selection_coverage`
+measured what correlation does to the selection interval and nothing could be
+given it.
+
+- [x] `selection_inference(..., correlation=matrix)` and
+      `select_best(..., correlation)`: each loser's estimate split into the
+      part it shares with the winner and the rest, the selection conditioned on
+      the rest, and the winner's law truncated to the floor and ceiling that
+      leaves
+- [x] `truncated_tail` and `conditional_interval` take a ceiling;
+      `log_normal_mass` gives a two-sided normal mass in logs, on whichever
+      side of zero keeps both tails small
+- [x] An identity matrix equal to the independent answer as a whole object;
+      an equicorrelation against its closed-form floor; coverage measured by
+      simulation at three correlations and on a matrix whose winners meet
+      ceilings
+- [x] The known-gaps line and its predicate removed, after the predicate was
+      seen to fail against the new signature
+
+### The ceiling
+
+The independent case has only a floor, and the natural guess is that
+correlation only moves it. It also creates a ceiling, whenever a rival is
+correlated with the winner by more than the ratio of the winner's standard
+error to its own: had the winner drawn higher, that rival would have risen
+faster and overtaken it. A winner just under its ceiling was, if anything, a
+low draw, and its median-unbiased estimate sits *above* the raw one, so
+`SelectionInference.shrinkage` can now be negative.
+
+### With no ceiling, nothing moved
+
+`truncated_tail` with an infinite ceiling takes the one-sided path it always
+took rather than the two-sided mass, which agrees to rounding but not to the
+bit. Every figure already quoted for the independent case is therefore
+unchanged exactly, and the identity-matrix test asserts equality rather than
+closeness.
