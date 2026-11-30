@@ -34,7 +34,9 @@ def simulated_estimator_correlation(periods: int, paths: int, seed: int) -> Floa
     root = np.linalg.cholesky(RETURNS_CORRELATION)
     draws = rng.standard_normal((paths, periods, 3)) @ root.T + MEANS
     ratios = draws.mean(axis=1) / draws.std(axis=1, ddof=1)
-    simulated: FloatArray = np.corrcoef(ratios, rowvar=False)
+    simulated: FloatArray = np.atleast_2d(
+        np.asarray(np.corrcoef(ratios, rowvar=False), dtype=np.float64)
+    )
     return simulated
 
 
