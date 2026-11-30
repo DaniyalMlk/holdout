@@ -62,30 +62,34 @@ treats the winner's as independent of them, which a parameter sweep over
 neighbouring settings badly violates. Imposing an equicorrelation on ten
 otherwise identical candidates (``selection_coverage(..., correlation=rho)``):
 
-====  ================  ======================  ============
-rho   naive coverage    conditional coverage    median width
-====  ================  ======================  ============
-0.00  78.5%             94.9%                   10.8
-0.50  86.1%             94.6%                   14.1
-0.75  90.5%             91.4%                   19.0
-0.80  91.4%             90.0%                   21.0
-0.90  93.2%             84.1%                   28.9
-0.99  94.3%             55.3%                   90.0
-====  ================  ======================  ============
+====  =====  ===========  =====  ===============  =====
+rho   naive  independent  width  told ``rho``     width
+====  =====  ===========  =====  ===============  =====
+0.00  78.5%  94.9%        10.8   94.9%            10.8
+0.50  85.5%  94.7%        14.4   94.8%            8.3
+0.75  89.8%  91.3%        19.5   94.9%            6.6
+0.80  90.7%  90.2%        21.5   94.9%            6.2
+0.90  92.4%  84.3%        29.6   94.5%            5.1
+0.99  94.2%  55.3%        90.0   94.4%            3.9
+====  =====  ===========  =====  ===============  =====
 
-They cross at about ``rho = 0.78``. Correlation shrinks the winner's curse --
-the mean selection bias falls from 1.53 to 0.15 across that range -- so the
-naive interval recovers, while the conditional one becomes *both wider and
+Naive and independent cross between ``rho = 0.75`` and ``0.8``. Correlation
+shrinks the winner's curse -- the mean selection bias falls from 1.53 to 0.15
+across that range -- so the naive interval recovers, while the independent one
+becomes *both wider and
 less valid*, which is not a trade a reader would guess. Above a correlation
 of roughly three quarters the independent interval is the wrong tool and the
 ordinary interval is the better one. With fifty candidates the crossing is much
 further out, because the naive interval has so much further to fall: at
-``rho = 0.5`` it covers 68.2% against the conditional interval's 94.6%.
+``rho = 0.5`` it covers 67.8% against the independent interval's 94.9%.
 
 **Unless the correlation is supplied.** ``selection_inference(...,
 correlation=matrix)`` conditions on what each candidate shares with the winner
 (the polyhedral argument of Lee, Sun, Sun and Taylor, 2016), and the interval
-is exact again at any correlation.
+is exact again at any correlation: the last two columns above, the same paths
+given to the interval that is told ``rho``. It also *narrows* as the
+correlation rises, to 3.9 at 0.99 against the naive 3.92, because candidates
+that are nearly one strategy were nearly not a search.
 
 **And the correction costs nothing when the winner is clear, so it is not a
 tax on every selection.** With one candidate four standard errors ahead of
@@ -732,6 +736,12 @@ def selection_coverage(
     Whether that makes the interval conservative or anti-conservative is a
     question with an answer, and it is not the same answer at both ends.
 
+    Under a correlation the same paths are also given to the interval that is
+    *told* the correlation, ``selection_inference(..., correlation=matrix)``,
+    and its coverage and median width are reported beside the independent
+    one's as ``correlated_coverage`` and ``median_correlated_width``. With no
+    correlation the two intervals are the same object, and so are the figures.
+
     Here so the numbers in this module's docstring can be reproduced from the
     installed package rather than taken on trust.
     """
@@ -758,6 +768,11 @@ def selection_coverage(
         common: FloatArray = generator.standard_normal(size=(paths, 1))
         shocks = math.sqrt(correlation) * common + math.sqrt(1.0 - correlation) * shocks
     draws: FloatArray = centres + scales * shocks
+    matrix = (
+        [[1.0 if i == j else correlation for j in range(len(truths))] for i in range(len(truths))]
+        if correlation > 0.0
+        else None
+    )
 
     naive_hits = 0
     conditional_hits = 0
@@ -766,10 +781,18 @@ def selection_coverage(
     conditional_width = 0.0
     naive_width = 0.0
     widths: list[float] = []
+    correlated_hits = 0
+    correlated_widths: list[float] = []
     for path in range(paths):
         row = [float(value) for value in draws[path]]
         inference = selection_inference(row, deviations, level)
         truth = float(centres[inference.selected.index])
+        if matrix is not None:
+            told = selection_inference(row, deviations, level, correlation=matrix).interval
+            if told.lower <= truth <= told.upper:
+                correlated_hits += 1
+            if told.bounded:
+                correlated_widths.append(told.width)
         bias += inference.selected.estimate - truth
         if inference.interval.naive_lower <= truth <= inference.interval.naive_upper:
             naive_hits += 1
@@ -782,6 +805,9 @@ def selection_coverage(
         else:
             unbounded += 1
     bounded = paths - unbounded
+    if matrix is None:
+        correlated_hits = conditional_hits
+        correlated_widths = widths
     return {
         "naive_coverage": naive_hits / paths,
         "conditional_coverage": conditional_hits / paths,
@@ -795,5 +821,11 @@ def selection_coverage(
         # are reported because neither alone is the honest summary.
         "median_bounded_conditional_width": (
             sorted(widths)[len(widths) // 2] if widths else math.inf
+        ),
+        "correlated_coverage": correlated_hits / paths,
+        "median_correlated_width": (
+            sorted(correlated_widths)[len(correlated_widths) // 2]
+            if correlated_widths
+            else math.inf
         ),
     }

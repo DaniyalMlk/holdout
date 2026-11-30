@@ -1278,21 +1278,28 @@ A sweep over neighbouring parameters is not, and
 `selection_coverage(..., correlation=rho)` prices that rather than caveating
 it. Ten otherwise identical candidates:
 
-| rho | naive coverage | conditional coverage | median width |
-|---|---|---|---|
-| 0.00 | 78.5% | 94.9% | 10.8 |
-| 0.50 | 86.1% | 94.6% | 14.1 |
-| 0.75 | 90.5% | 91.4% | 19.0 |
-| 0.80 | 91.4% | 90.0% | 21.0 |
-| 0.90 | 93.2% | 84.1% | 28.9 |
-| 0.99 | 94.3% | 55.3% | 90.0 |
+| rho | naive coverage | independent coverage | its median width | told the correlation | its median width |
+|---|---|---|---|---|---|
+| 0.00 | 78.5% | 94.9% | 10.8 | 94.9% | 10.8 |
+| 0.50 | 85.5% | 94.7% | 14.4 | 94.8% | 8.3 |
+| 0.75 | 89.8% | 91.3% | 19.5 | 94.9% | 6.6 |
+| 0.80 | 90.7% | 90.2% | 21.5 | 94.9% | 6.2 |
+| 0.90 | 92.4% | 84.3% | 29.6 | 94.5% | 5.1 |
+| 0.99 | 94.2% | 55.3% | 90.0 | 94.4% | 3.9 |
 
-They cross at about `rho = 0.78`. Correlation shrinks the winner's curse — the
-mean selection bias falls from 1.53 to 0.15 across that range — so the naive
-interval recovers, while the conditional one becomes *both wider and less
-valid*. Above three quarters the independent interval is the wrong one. With
-fifty candidates the crossing is much further out because the naive interval
-has further to fall: at `rho = 0.5` it covers 68.2% against 94.6%.
+The first two cross between `rho = 0.75` and `0.8`. Correlation shrinks the
+winner's curse — the mean selection bias falls from 1.53 to 0.15 across that
+range — so the naive interval recovers, while the independent one becomes *both
+wider and less valid*. With fifty candidates the crossing is much further out
+because the naive interval has further to fall: at `rho = 0.5` it covers 67.8%
+against 94.9%.
+
+The last two columns are the same paths given to the interval that is told the
+correlation (below). It holds 94.4% to 94.9% throughout and *narrows* as the
+correlation rises, to 3.9 at 0.99 against the naive 3.92: candidates that are
+nearly one strategy were nearly not a search, and the interval says so. The
+table is `examples/selected_strategy.py`'s output, and `tests/test_examples.py`
+fails if a row here stops being what it prints.
 
 ### Given the correlation, the conditioning is exact again
 

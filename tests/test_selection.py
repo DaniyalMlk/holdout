@@ -431,3 +431,17 @@ def test_correlation_validation() -> None:
         selection_coverage([0.0, 0.0], [1.0, 1.0], correlation=1.0)
     with pytest.raises(ValidationError, match=r"correlation must lie in \[0, 1\)"):
         selection_coverage([0.0, 0.0], [1.0, 1.0], correlation=-0.1)
+
+
+def test_with_no_correlation_the_told_interval_is_the_independent_one() -> None:
+    result = selection_coverage([0.0] * 5, [1.0] * 5, paths=400, seed=13)
+    assert result["correlated_coverage"] == result["conditional_coverage"]
+    assert result["median_correlated_width"] == result["median_bounded_conditional_width"]
+
+
+def test_told_the_correlation_the_interval_holds_where_the_independent_one_fails() -> None:
+    result = selection_coverage([0.0] * 10, [1.0] * 10, paths=1500, seed=14, correlation=0.95)
+    band = 4.0 * math.sqrt(0.95 * 0.05 / 1500)
+    assert abs(result["correlated_coverage"] - 0.95) < band
+    assert result["conditional_coverage"] < 0.95 - band
+    assert result["median_correlated_width"] < result["median_bounded_conditional_width"]
