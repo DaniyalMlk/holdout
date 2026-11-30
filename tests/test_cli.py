@@ -586,6 +586,47 @@ def test_selected_refuses_a_single_strategy(sample: Path, tmp_path: Path) -> Non
     assert main(["selected", str(one)]) == 2
 
 
+def test_selected_correlated_conditions_on_what_the_sweep_shares(
+    sample: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Thirty moving averages are close to one strategy, and told so, the race widens.
+
+    Independent, the winner clears the runner-up by six hundredths of a
+    standard error and its median-unbiased Sharpe is negative. With the
+    estimates' correlation held fixed most of what separated them was shared,
+    the margin over the floor is ten times larger, and the interval is a small
+    multiple of the naive one rather than fifteen.
+    """
+    plain = run(capsys, "selected", str(sample / "trending.csv"))
+    told = run(capsys, "selected", str(sample / "trending.csv"), "--correlated")
+    assert "correlation:" in told and "floor:" in told
+    assert "correlation:" not in plain
+    # The runner-up is named by its own estimate in both modes, not by the
+    # threshold, which only coincides with it when nothing is correlated.
+    runner = [line for line in plain.splitlines() if line.startswith("runner-up:")]
+    assert runner == [line for line in told.splitlines() if line.startswith("runner-up:")]
+    assert _first_number(told, "margin:") > 5.0 * _first_number(plain, "margin:")
+    assert _first_number(plain, "median-unbiased:") < 0.0 < _first_number(told, "median-unbiased:")
+    assert _first_number(told, "median-unbiased:") < _first_number(told, "raw sharpe:")
+    assert (
+        1.0
+        < _first_number(told, "the search costs")
+        < 0.25 * _first_number(plain, "the search costs")
+    )
+
+
+def test_selected_correlated_refuses_a_constant_strategy(
+    sample: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rows = (sample / "sweep.csv").read_text().splitlines()
+    flat = tmp_path / "flat.csv"
+    lines = [",".join(rows[0].split(",")[:3]) + ",flat"]
+    lines += [",".join(row.split(",")[:3]) + ",0.0001" for row in rows[1:]]
+    flat.write_text("\n".join(lines) + "\n")
+    assert main(["selected", str(flat), "--correlated"]) == 2
+    assert "zero variance" in capsys.readouterr().err
+
+
 def test_financing_reports_the_haircut_and_the_closed_form(
     sample: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
