@@ -1245,3 +1245,33 @@ took rather than the two-sided mass, which agrees to rounding but not to the
 bit. Every figure already quoted for the independent case is therefore
 unchanged exactly, and the identity-matrix test asserts equality rather than
 closeness.
+
+## Phase 34 — The correlation table, told the correlation
+
+Follows phase 33, which gave the selection interval a correlation matrix and
+left the coverage simulation measuring only the interval that ignores it.
+
+- [x] `selection_coverage(..., correlation=rho)` also gives each path to the
+      interval told `rho`, and reports its coverage and median width; with no
+      correlation the two intervals are the same object and so are the figures
+- [x] The README's and the module docstring's correlation tables republished
+      from `examples/selected_strategy.py`, with the two new columns
+- [x] `tests/test_examples.py` renders both tables from the example's result
+      and requires the page and the docstring to match them row for row
+
+### The table was not the example's output
+
+The rows on the page had been written down from a run that the example does
+not make. At its own seed and path count the example gives 85.5% naive
+coverage at a correlation of 0.5 where the page said 86.1%, 89.8% at 0.75
+where it said 90.5%, and 67.8% for fifty candidates where it said 68.2%. None
+of it changes a conclusion, and each was a figure nothing recomputed. Both
+breaks of the new check -- the old 86.1% restored to the page, and the old
+90.5% to the docstring -- fail it.
+
+### Narrower, not only valid
+
+The told interval holds 94.4% to 94.9% at every correlation, which was the
+point. It also narrows as the correlation rises, from 10.8 to 3.9, against
+the naive 3.92: candidates that are nearly one strategy were nearly not a
+search, and there is almost nothing left to condition on.
