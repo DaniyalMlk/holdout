@@ -28,6 +28,7 @@ from holdout import (
     selection_inference,
     truncated_tail,
 )
+from holdout.series import FloatArray
 
 
 def equicorrelated(size: int, rho: float) -> list[list[float]]:
@@ -198,7 +199,11 @@ def test_a_matrix_that_describes_no_estimates_is_refused(
 
 
 def correlated_coverage(
-    truths: np.ndarray, deviations: np.ndarray, correlation: np.ndarray, paths: int, seed: int
+    truths: FloatArray,
+    deviations: FloatArray,
+    correlation: FloatArray,
+    paths: int,
+    seed: int,
 ) -> tuple[float, float, int]:
     """How often each interval covers the selected candidate's truth.
 
