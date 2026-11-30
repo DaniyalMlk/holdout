@@ -15,7 +15,11 @@ hundred standard errors out.
 And its one assumption is independence. A sweep over neighbouring parameters
 is not independent, and above a correlation of about three quarters the
 ordinary interval is the better of the two -- which is measured here rather
-than asserted.
+than asserted. Told the correlation, the conditional interval is exact again,
+and narrower than the independent one rather than wider.
+
+The correlation table in the README, and in ``holdout.selection``'s docstring,
+is this script's output and is checked against it.
 
 Run with ``python examples/selected_strategy.py``.
 """
@@ -29,6 +33,9 @@ from holdout import (
     selection_coverage,
     selection_inference,
 )
+
+#: The equicorrelations of the README's table, in its order.
+CORRELATIONS = (0.0, 0.5, 0.75, 0.8, 0.9, 0.99)
 
 
 def main() -> dict[str, object]:
@@ -62,17 +69,25 @@ def main() -> dict[str, object]:
     print()
 
     print("the one assumption, tested: ten candidates at an equicorrelation")
-    print(f"{'rho':>6}{'naive':>8}{'conditional':>13}{'median width':>14}")
-    for rho in (0.0, 0.5, 0.75, 0.9, 0.99):
+    print(f"{'rho':>6}{'naive':>8}{'independent':>13}{'width':>8}{'told rho':>10}{'width':>8}")
+    for rho in CORRELATIONS:
         result = selection_coverage([0.0] * 10, [1.0] * 10, paths=4000, seed=4, correlation=rho)
         correlated[rho] = result
         print(
             f"{rho:>6.2f}{result['naive_coverage']:>8.3f}"
             f"{result['conditional_coverage']:>13.3f}"
-            f"{result['median_bounded_conditional_width']:>14.1f}"
+            f"{result['median_bounded_conditional_width']:>8.1f}"
+            f"{result['correlated_coverage']:>10.3f}"
+            f"{result['median_correlated_width']:>8.1f}"
         )
-    print("they cross near 0.78, and past it the conditional interval is both")
-    print("wider and less valid -- so it is the wrong tool for a parameter sweep")
+    print("naive and independent cross between 0.75 and 0.8, and past it the")
+    print("independent interval is both wider and less valid; told the correlation,")
+    print("the interval holds 95% and narrows as the candidates converge")
+    fifty = selection_coverage([0.0] * 50, [1.0] * 50, paths=4000, seed=4, correlation=0.5)
+    print(
+        f"fifty candidates at 0.5: naive {fifty['naive_coverage']:.3f}, "
+        f"independent {fifty['conditional_coverage']:.3f}"
+    )
     print()
 
     # One concrete committee decision.
@@ -91,6 +106,7 @@ def main() -> dict[str, object]:
     return {
         "coverage": coverage,
         "correlated": correlated,
+        "fifty_at_half": fifty,
         "committee": {
             "selected": inference.selected.index,
             "margin": inference.selected.margin,

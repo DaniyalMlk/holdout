@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import runpy
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,30 @@ def readme_section(heading: str) -> str:
     start = text.index("\n" + heading) + 1
     end = text.find("\n## ", start + len(heading))
     return text[start:] if end < 0 else text[start:end]
+
+
+def correlation_rows(correlated: dict[float, dict[str, float]]) -> tuple[list[str], list[str]]:
+    """The correlation table as the README and the module docstring render it.
+
+    Every figure comes from the example's own result, so a row that stops
+    being what the example prints fails, and so does a row in the wrong order
+    or a row added that the example does not produce.
+    """
+    rows = []
+    docstring = []
+    for rho, row in correlated.items():
+        cells = (
+            f"{rho:.2f}",
+            f"{row['naive_coverage']:.1%}",
+            f"{row['conditional_coverage']:.1%}",
+            f"{row['median_bounded_conditional_width']:.1f}",
+            f"{row['correlated_coverage']:.1%}",
+            f"{row['median_correlated_width']:.1f}",
+        )
+        rows.append("| " + " | ".join(cells) + " |")
+        widths = (4, 5, 11, 5, 15, 5)
+        docstring.append("  ".join(c.ljust(w) for c, w in zip(cells, widths, strict=True)).rstrip())
+    return rows, docstring
 
 
 def run_example(name: str) -> Any:
@@ -148,6 +173,24 @@ def test_the_selected_strategy_example_shows_both_sides_of_the_correction(
         correlated[0.99]["median_bounded_conditional_width"]
         > 5.0 * correlated[0.0]["median_bounded_conditional_width"]
     )
+
+    # Told the correlation, the interval holds at every row and narrows as
+    # the candidates converge, where the independent one widens.
+    for rho, row in correlated.items():
+        assert 0.935 < row["correlated_coverage"] < 0.965, rho
+    assert correlated[0.0]["correlated_coverage"] == correlated[0.0]["conditional_coverage"]
+    told = [correlated[rho]["median_correlated_width"] for rho in sorted(correlated)]
+    assert told == sorted(told, reverse=True)
+    assert correlated[0.99]["median_correlated_width"] < 4.0
+
+    rows, docstring = correlation_rows(correlated)
+    page = readme_section("### Where the one assumption fails")
+    assert re.findall(r"^\| \d\.\d\d \|.*$", page, re.MULTILINE) == rows
+    module = (EXAMPLES.parent / "src" / "holdout" / "selection.py").read_text(encoding="utf-8")
+    assert re.findall(r"^\d\.\d\d  \d.*$", module, re.MULTILINE) == docstring
+    fifty = result["fifty_at_half"]
+    quoted = f"{fifty['naive_coverage']:.1%} against {fifty['conditional_coverage']:.1%}"
+    assert f"it covers {quoted}." in " ".join(page.split())
 
     committee = result["committee"]
     assert committee["selected"] == 0
