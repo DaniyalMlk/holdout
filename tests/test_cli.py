@@ -627,6 +627,29 @@ def test_selected_correlated_refuses_a_constant_strategy(
     assert "zero variance" in capsys.readouterr().err
 
 
+def readme_transcripts(command: str) -> list[str]:
+    """Every output block the README prints directly under ``command``."""
+    text = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
+    pattern = re.compile(
+        r"```bash\n(?:holdout sample-data --out sample\n)?"
+        + re.escape(command)
+        + r"\n```\n\n```\n(.*?)```",
+        re.DOTALL,
+    )
+    return pattern.findall(text)
+
+
+@pytest.mark.parametrize("flags", [(), ("--correlated",)])
+def test_the_readme_prints_what_selected_prints(
+    sample: Path, capsys: pytest.CaptureFixture[str], flags: tuple[str, ...]
+) -> None:
+    """Both transcripts on the page are this command's output on the shipped sample."""
+    command = " ".join(("holdout selected sample/trending.csv", *flags))
+    shown = readme_transcripts(command)
+    assert len(shown) == 1, f"expected one transcript under {command!r}, found {len(shown)}"
+    assert run(capsys, "selected", str(sample / "trending.csv"), *flags) == shown[0]
+
+
 def test_financing_reports_the_haircut_and_the_closed_form(
     sample: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
