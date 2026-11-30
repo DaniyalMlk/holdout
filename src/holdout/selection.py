@@ -77,10 +77,15 @@ They cross at about ``rho = 0.78``. Correlation shrinks the winner's curse --
 the mean selection bias falls from 1.53 to 0.15 across that range -- so the
 naive interval recovers, while the conditional one becomes *both wider and
 less valid*, which is not a trade a reader would guess. Above a correlation
-of roughly three quarters this module is the wrong tool and the ordinary
-interval is the better one. With fifty candidates the crossing is much
+of roughly three quarters the independent interval is the wrong tool and the
+ordinary interval is the better one. With fifty candidates the crossing is much
 further out, because the naive interval has so much further to fall: at
 ``rho = 0.5`` it covers 68.2% against the conditional interval's 94.6%.
+
+**Unless the correlation is supplied.** ``selection_inference(...,
+correlation=matrix)`` conditions on what each candidate shares with the winner
+(the polyhedral argument of Lee, Sun, Sun and Taylor, 2016), and the interval
+is exact again at any correlation.
 
 **And the correction costs nothing when the winner is clear, so it is not a
 tax on every selection.** With one candidate four standard errors ahead of
@@ -111,6 +116,7 @@ __all__ = [
     "Selected",
     "SelectionInference",
     "conditional_interval",
+    "log_normal_mass",
     "log_upper_tail",
     "median_unbiased_mean",
     "naive_interval",
@@ -199,23 +205,85 @@ def log_upper_tail(z: float) -> float:
     return -0.5 * z * z - math.log(z) - _LOG_SQRT_TWO_PI + math.log(series)
 
 
-def truncated_tail(x: float, mean: float, deviation: float, lower: float) -> float:
-    """``P(X >= x | X >= lower)`` for ``X ~ N(mean, deviation**2)``.
+def _log_tail_or_limit(z: float) -> float:
+    """:func:`log_upper_tail`, extended to the two infinities it is a limit at."""
+    if z == math.inf:
+        return -math.inf
+    if z == -math.inf:
+        return 0.0
+    return log_upper_tail(z)
+
+
+def _log_difference(larger: float, smaller: float) -> float:
+    """``log(exp(larger) - exp(smaller))`` for ``larger >= smaller``."""
+    if smaller == -math.inf:
+        return larger
+    return larger + math.log1p(-math.exp(smaller - larger))
+
+
+def log_normal_mass(lower: float, upper: float) -> float:
+    """``log P(lower <= Z <= upper)`` for a standard normal, either end infinite.
+
+    A two-sided mass is a difference of two tails, and the difference is taken
+    on whichever side of zero keeps both tails small, because that is the side
+    on which each is known to machine precision. ``P(30 <= Z <= 31)`` is
+    ``Q(30) - Q(31)``, two numbers near ``1e-198`` that are each exact; the
+    same mass written as ``Phi(31) - Phi(30)`` is the difference of two numbers
+    that are both ``1.0`` in floating point, and is zero. An interval
+    straddling zero has a mass of at least a third of its larger half, and
+    there the plain complement is accurate.
+    """
+    if math.isnan(lower) or math.isnan(upper):
+        raise ValidationError(f"the bounds must not be nan, got {lower!r} and {upper!r}")
+    if not lower < upper:
+        raise ValidationError(f"the lower bound {lower!r} must lie below the upper {upper!r}")
+    if lower >= 0.0:
+        return _log_difference(_log_tail_or_limit(lower), _log_tail_or_limit(upper))
+    if upper <= 0.0:
+        return _log_difference(_log_tail_or_limit(-upper), _log_tail_or_limit(-lower))
+    outside = math.exp(_log_tail_or_limit(upper)) + math.exp(_log_tail_or_limit(-lower))
+    return math.log1p(-outside)
+
+
+def truncated_tail(
+    x: float, mean: float, deviation: float, lower: float, upper: float = math.inf
+) -> float:
+    """``P(X >= x | lower <= X <= upper)`` for ``X ~ N(mean, deviation**2)``.
 
     The conditional survival function of the truncated normal, computed as the
-    exponential of a difference of two log tails so that it survives where
-    both tails have underflowed. Asking about a point below the truncation is
-    certain by definition rather than an error: the conditioning event already
-    guarantees it.
+    exponential of a difference of two log masses so that it survives where
+    both have underflowed. Asking about a point below the truncation is
+    certain by definition rather than an error, and a point above it is
+    impossible: the conditioning event already settles both.
+
+    ``upper`` is infinite unless the selection placed a ceiling on the winner,
+    which only correlated candidates can do (see :func:`select_best`). With no
+    ceiling the result is computed exactly as it always was, from two one-sided
+    tails, so that every figure quoted for the independent case is unchanged
+    to the last bit rather than merely to rounding. ``lower`` may be ``-inf``
+    when there is a ceiling and no floor.
     """
     _finite("x", x)
     _finite("mean", mean)
     _positive("deviation", deviation)
-    _finite("lower", lower)
+    if math.isnan(lower) or lower == math.inf:
+        raise ValidationError(f"lower must be finite or -inf, got {lower!r}")
+    if math.isnan(upper) or upper == -math.inf:
+        raise ValidationError(f"upper must be finite or inf, got {upper!r}")
+    if not lower < upper:
+        raise ValidationError(f"lower {lower!r} must lie below upper {upper!r}")
     if x <= lower:
         return 1.0
-    numerator = log_upper_tail((x - mean) / deviation)
-    denominator = log_upper_tail((lower - mean) / deviation)
+    if x >= upper:
+        return 0.0
+    if upper == math.inf:
+        _finite("lower", lower)
+        numerator = log_upper_tail((x - mean) / deviation)
+        denominator = log_upper_tail((lower - mean) / deviation)
+        return math.exp(numerator - denominator)
+    top = (upper - mean) / deviation
+    numerator = log_normal_mass((x - mean) / deviation, top)
+    denominator = log_normal_mass((lower - mean) / deviation, top)
     return math.exp(numerator - denominator)
 
 
@@ -223,10 +291,18 @@ def truncated_tail(x: float, mean: float, deviation: float, lower: float) -> flo
 class Selected:
     """Which candidate won, and by how much.
 
-    ``threshold`` is the best of the *other* estimates, which is the
-    truncation point of the winner's conditional law. ``margin`` is how far
-    the winner cleared it, in its own standard errors: the single number that
-    decides whether conditioning changes the answer at all.
+    ``threshold`` is the truncation point of the winner's conditional law.
+    For independent candidates it is the best of the *other* estimates. For
+    correlated ones it is the lowest value the winner could have taken, with
+    what the others share with it held fixed, and still have won; see
+    :func:`select_best`. ``margin`` is how far the winner cleared it, in its
+    own standard errors: the single number that decides whether conditioning
+    changes the answer at all.
+
+    ``ceiling`` is the highest such value, and it is infinite unless some
+    other candidate is correlated with the winner by more than the ratio of
+    the two standard errors -- in which case a higher draw for the winner
+    would have lifted that candidate past it.
     """
 
     index: int
@@ -234,6 +310,7 @@ class Selected:
     deviation: float
     threshold: float
     candidates: int
+    ceiling: float = math.inf
 
     @property
     def margin(self) -> float:
@@ -241,14 +318,97 @@ class Selected:
         return (self.estimate - self.threshold) / self.deviation
 
 
-def select_best(estimates: Sequence[float], deviations: Sequence[float]) -> Selected:
-    """The largest estimate, and the runner-up that it had to beat.
+def _correlation_matrix(correlation: Sequence[Sequence[float]], size: int) -> FloatArray:
+    """A validated correlation matrix for ``size`` estimates.
+
+    Symmetric, a unit diagonal, entries in ``[-1, 1]`` and no negative
+    eigenvalue beyond rounding. Each is checked because each failure produces
+    a wrong interval rather than an error further down: an asymmetric matrix
+    makes the truncation depend on which triangle was read, and an indefinite
+    one describes estimates that cannot exist.
+    """
+    matrix: FloatArray = np.asarray(correlation, dtype=np.float64)
+    if matrix.shape != (size, size):
+        raise ValidationError(
+            f"the correlation matrix is {matrix.shape} for {size} estimates; "
+            f"it must be ({size}, {size})"
+        )
+    if not np.all(np.isfinite(matrix)):
+        raise ValidationError("the correlation matrix must be finite")
+    if not np.allclose(matrix, matrix.T, rtol=0.0, atol=1e-12):
+        raise ValidationError("the correlation matrix must be symmetric")
+    if not np.allclose(np.diag(matrix), 1.0, rtol=0.0, atol=1e-12):
+        raise ValidationError("the correlation matrix must have a unit diagonal")
+    if np.any(np.abs(matrix) > 1.0 + 1e-12):
+        raise ValidationError("every correlation must lie in [-1, 1]")
+    smallest = float(np.linalg.eigvalsh(matrix)[0])
+    if smallest < -1e-10:
+        raise ValidationError(
+            f"the correlation matrix is not positive semidefinite (an eigenvalue of {smallest:.3g})"
+        )
+    return matrix
+
+
+def _truncation(
+    estimates: Sequence[float],
+    deviations: Sequence[float],
+    correlation: FloatArray,
+    best: int,
+) -> tuple[float, float]:
+    """The interval the winner's estimate could have moved in and still won.
+
+    The polyhedral argument of Lee, Sun, Sun and Taylor (2016). Write each
+    other estimate as the part it shares with the winner plus the rest,
+    ``x_j = z_j + c_j x_k`` with ``c_j = cov(x_j, x_k) / var(x_k)``, so that
+    ``z_j`` is independent of ``x_k``. Conditional on every ``z_j``, the event
+    "``k`` won" is ``x_k (1 - c_j) >= z_j`` for every ``j``: a floor where
+    ``c_j < 1`` and a ceiling where ``c_j > 1``. The winner's conditional law
+    is then a normal truncated to the tightest of each, and that is exact.
+
+    With no correlation ``c_j`` is zero, ``z_j`` is ``x_j`` and the floor is
+    the runner-up's estimate, which is the independent case to the bit. Where
+    ``c_j`` is exactly one the pair moves together and the constraint is
+    ``z_j <= 0``, which the observation already satisfies whatever ``x_k``
+    was, so it bounds nothing.
+    """
+    winner = estimates[best]
+    floor = -math.inf
+    ceiling = math.inf
+    for index, estimate in enumerate(estimates):
+        if index == best:
+            continue
+        share = float(correlation[index, best]) * deviations[index] / deviations[best]
+        rest = estimate - share * winner
+        slope = 1.0 - share
+        if slope > 0.0:
+            floor = max(floor, rest / slope)
+        elif slope < 0.0:
+            ceiling = min(ceiling, rest / slope)
+    return floor, ceiling
+
+
+def select_best(
+    estimates: Sequence[float],
+    deviations: Sequence[float],
+    correlation: Sequence[Sequence[float]] | None = None,
+) -> Selected:
+    """The largest estimate, and the range it could have taken and still won.
 
     Ties are broken towards the lower index, which makes the selection a
     function of the data rather than of the iteration order. A tie leaves a
     margin of exactly zero, and every conditional quantity below is then
     degenerate in the way it should be: the data say nothing about which of
     two indistinguishable candidates is better.
+
+    ``correlation`` is the correlation matrix of the *estimates* -- not of the
+    returns, although for Sharpe ratios of the same length they are close.
+    Without it the candidates are taken to be
+    independent and ``threshold`` is the runner-up's estimate. With it the
+    threshold is what the runner-up's estimate *would have needed the winner
+    to beat* once what the two share is held fixed, which is always the lower
+    of the two for a positive correlation, and is the reason correlated
+    candidates owe less to luck: a common shock that lifted the winner lifted
+    the others too, and cannot have been what separated them.
     """
     if len(estimates) != len(deviations):
         raise ValidationError(
@@ -265,13 +425,24 @@ def select_best(estimates: Sequence[float], deviations: Sequence[float]) -> Sele
     for index in range(1, len(estimates)):
         if estimates[index] > estimates[best]:
             best = index
-    threshold = max(estimate for index, estimate in enumerate(estimates) if index != best)
+    if correlation is None:
+        threshold = max(estimate for index, estimate in enumerate(estimates) if index != best)
+        return Selected(
+            index=best,
+            estimate=estimates[best],
+            deviation=deviations[best],
+            threshold=threshold,
+            candidates=len(estimates),
+        )
+    matrix = _correlation_matrix(correlation, len(estimates))
+    floor, ceiling = _truncation(estimates, deviations, matrix, best)
     return Selected(
         index=best,
         estimate=estimates[best],
         deviation=deviations[best],
-        threshold=threshold,
+        threshold=floor,
         candidates=len(estimates),
+        ceiling=ceiling,
     )
 
 
@@ -341,7 +512,7 @@ def naive_interval(estimate: float, deviation: float, level: float = 0.95) -> tu
     return estimate - half, estimate + half
 
 
-def _require_strict_winner(estimate: float, threshold: float) -> None:
+def _require_strict_winner(estimate: float, threshold: float, ceiling: float = math.inf) -> None:
     """An exact tie carries no information, and is an error rather than an infinity.
 
     If the winning estimate did not strictly exceed the runner-up's, the
@@ -358,9 +529,24 @@ def _require_strict_winner(estimate: float, threshold: float) -> None:
             f"{threshold!r}, so conditioning on the selection says nothing: every "
             "true value is consistent with it"
         )
+    if estimate >= ceiling:
+        raise ValidationError(
+            f"the selected estimate {estimate!r} does not lie below its ceiling "
+            f"{ceiling!r}, so a correlated candidate tied it and conditioning on the "
+            "selection says nothing: every true value is consistent with it"
+        )
 
 
-def _invert(estimate: float, deviation: float, threshold: float, target: float) -> float:
+def _bounds(threshold: float, ceiling: float) -> None:
+    if math.isnan(threshold) or threshold == math.inf:
+        raise ValidationError(f"threshold must be finite or -inf, got {threshold!r}")
+    if math.isnan(ceiling) or ceiling == -math.inf:
+        raise ValidationError(f"ceiling must be finite or inf, got {ceiling!r}")
+
+
+def _invert(
+    estimate: float, deviation: float, threshold: float, target: float, ceiling: float = math.inf
+) -> float:
     """The mean under which the observed estimate sits at conditional tail ``target``.
 
     ``truncated_tail(estimate, mean, deviation, threshold)`` is strictly
@@ -378,11 +564,15 @@ def _invert(estimate: float, deviation: float, threshold: float, target: float) 
     ``log(1 / target) * deviation / margin``, so a margin of a thirtieth of a
     standard error puts the lower bound a hundred and ten standard errors
     below the estimate.
+
+    A ceiling changes none of that. Raising the mean pushes the conditional
+    law against the ceiling, which still lies above the observation, so the
+    tail still runs to one; it is the same monotone family truncated twice.
     """
-    low = min(threshold, estimate) - deviation
+    low = min(threshold, estimate) - deviation if math.isfinite(threshold) else estimate - deviation
     scale = deviation
     for _ in range(400):
-        if truncated_tail(estimate, low, deviation, threshold) < target:
+        if truncated_tail(estimate, low, deviation, threshold, ceiling) < target:
             break
         low -= scale
         scale *= 1.5
@@ -391,7 +581,7 @@ def _invert(estimate: float, deviation: float, threshold: float, target: float) 
     high = estimate + deviation
     scale = deviation
     for _ in range(400):
-        if truncated_tail(estimate, high, deviation, threshold) > target:
+        if truncated_tail(estimate, high, deviation, threshold, ceiling) > target:
             break
         high += scale
         scale *= 1.5
@@ -399,14 +589,16 @@ def _invert(estimate: float, deviation: float, threshold: float, target: float) 
         return math.inf
     for _ in range(200):
         middle = 0.5 * (low + high)
-        if truncated_tail(estimate, middle, deviation, threshold) < target:
+        if truncated_tail(estimate, middle, deviation, threshold, ceiling) < target:
             low = middle
         else:
             high = middle
     return 0.5 * (low + high)
 
 
-def median_unbiased_mean(estimate: float, deviation: float, threshold: float) -> float:
+def median_unbiased_mean(
+    estimate: float, deviation: float, threshold: float, *, ceiling: float = math.inf
+) -> float:
     """The true Sharpe under which the winning estimate was the conditional median.
 
     The point estimate with no selection bias in it, in the sense that it is
@@ -414,16 +606,25 @@ def median_unbiased_mean(estimate: float, deviation: float, threshold: float) ->
     conditioned on. It is always below the raw estimate, and :func:`Selected`
     says by how much it should be: the shortfall is a function of the margin
     over the runner-up.
+
+    With a ``ceiling`` -- which only correlated candidates produce -- the
+    estimate can sit *above* the raw one: a winner that was close to being
+    overtaken by a correlated rival from above was, if anything, a low draw.
     """
     _finite("estimate", estimate)
     _positive("deviation", deviation)
-    _finite("threshold", threshold)
-    _require_strict_winner(estimate, threshold)
-    return _invert(estimate, deviation, threshold, 0.5)
+    _bounds(threshold, ceiling)
+    _require_strict_winner(estimate, threshold, ceiling)
+    return _invert(estimate, deviation, threshold, 0.5, ceiling)
 
 
 def conditional_interval(
-    estimate: float, deviation: float, threshold: float, level: float = 0.95
+    estimate: float,
+    deviation: float,
+    threshold: float,
+    level: float = 0.95,
+    *,
+    ceiling: float = math.inf,
 ) -> ConditionalInterval:
     """A confidence interval for the selected strategy's true Sharpe ratio.
 
@@ -433,19 +634,23 @@ def conditional_interval(
     ``alpha / 2`` and ``1 - alpha / 2``. Inverting a tail probability in the
     parameter is the standard construction and it inherits the conditional
     law's exactness.
+
+    ``threshold`` and ``ceiling`` are the two ends of the truncation, as
+    :func:`select_best` reports them. The ceiling is infinite, and the
+    threshold the runner-up's estimate, unless the candidates were correlated.
     """
     _finite("estimate", estimate)
     _positive("deviation", deviation)
-    _finite("threshold", threshold)
+    _bounds(threshold, ceiling)
     if not 0.0 < level < 1.0:
         raise ValidationError(f"level must lie in (0, 1), got {level!r}")
-    _require_strict_winner(estimate, threshold)
+    _require_strict_winner(estimate, threshold, ceiling)
     alpha = 1.0 - level
     naive_low, naive_high = naive_interval(estimate, deviation, level)
     return ConditionalInterval(
-        lower=_invert(estimate, deviation, threshold, alpha / 2.0),
-        upper=_invert(estimate, deviation, threshold, 1.0 - alpha / 2.0),
-        median=_invert(estimate, deviation, threshold, 0.5),
+        lower=_invert(estimate, deviation, threshold, alpha / 2.0, ceiling),
+        upper=_invert(estimate, deviation, threshold, 1.0 - alpha / 2.0, ceiling),
+        median=_invert(estimate, deviation, threshold, 0.5, ceiling),
         level=level,
         naive_lower=naive_low,
         naive_upper=naive_high,
@@ -461,12 +666,21 @@ class SelectionInference:
 
     @property
     def shrinkage(self) -> float:
-        """How much the median-unbiased estimate falls short of the raw one."""
+        """How much the median-unbiased estimate falls short of the raw one.
+
+        Positive whenever the truncation is a floor alone. Correlated
+        candidates can also put a ceiling on the winner, and a winner close
+        under its ceiling shrinks *upwards*: the shrinkage is then negative.
+        """
         return self.selected.estimate - self.interval.median
 
 
 def selection_inference(
-    estimates: Sequence[float], deviations: Sequence[float], level: float = 0.95
+    estimates: Sequence[float],
+    deviations: Sequence[float],
+    level: float = 0.95,
+    *,
+    correlation: Sequence[Sequence[float]] | None = None,
 ) -> SelectionInference:
     """Select the best record and say what its Sharpe ratio is worth.
 
@@ -474,12 +688,21 @@ def selection_inference(
     the runner-up in its own standard errors, the median-unbiased estimate of
     its true Sharpe, the conditional interval, and the naive interval beside
     it for comparison.
+
+    ``correlation`` is the correlation matrix of the estimates. Give it for a
+    sweep over neighbouring parameters, where the independent answer is the
+    wrong one and, past a correlation of about three quarters, worse than the
+    naive interval; with it the conditioning is exact again.
     """
-    selected = select_best(estimates, deviations)
+    selected = select_best(estimates, deviations, correlation)
     return SelectionInference(
         selected=selected,
         interval=conditional_interval(
-            selected.estimate, selected.deviation, selected.threshold, level
+            selected.estimate,
+            selected.deviation,
+            selected.threshold,
+            level,
+            ceiling=selected.ceiling,
         ),
     )
 
