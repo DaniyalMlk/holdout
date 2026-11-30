@@ -1275,3 +1275,35 @@ The told interval holds 94.4% to 94.9% at every correlation, which was the
 point. It also narrows as the correlation rises, from 10.8 to 3.9, against
 the naive 3.92: candidates that are nearly one strategy were nearly not a
 search, and there is almost nothing left to condition on.
+
+## Phase 35 — The command, told the correlation
+
+Follows phase 33. The library could be given a correlation matrix; the
+command that reads a file of strategies could not, and a file of strategies is
+exactly where the correlation is known.
+
+- [x] `sharpe_correlation(returns)`: the correlation of the columns' Sharpe
+      estimates under normal returns, checked against 8,000 simulated estimator
+      pairs, and equal to the returns' correlation when every ratio is zero
+- [x] `holdout selected FILE --correlated`, printing the average and range of
+      the correlation, the floor, any ceiling and the margin over the floor
+- [x] The selection's matrix validated by `check_correlation`, the library's
+      one reading of a correlation matrix, rather than by a second copy of it
+- [x] The runner-up printed at its own estimate rather than at the threshold
+
+### The runner-up line
+
+The command printed the runner-up at `selected.threshold`, which was the
+runner-up's estimate for as long as the threshold could be nothing else. Under
+a correlation it is the floor, 0.84 annualised on the shipped sample against
+the runner-up's 1.03, and the line would have named one strategy beside
+another's number. The test asserts the line is the same with and without the
+flag.
+
+### What it changes on the shipped sample
+
+The thirty moving averages in `sample/trending.csv` average a correlation of
+0.70 between their estimates. Independent, `ma10_120` clears the runner-up by
+0.06 standard errors and its median-unbiased Sharpe is -2.50 annualised; told
+the correlation, the margin over the floor is 0.66, the estimate is 0.83 and
+the search costs a factor of 1.94 on the width rather than 15.79.

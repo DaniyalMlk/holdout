@@ -42,7 +42,7 @@ from .sharpe import autocorrelation_adjusted_sharpe, estimate_sharpe
 from .spa import reality_check, romano_wolf, superior_predictive_ability
 from .stability import DEFAULT_TRIM, sharpe_break
 from .synthetic import crossover_sweep
-from .trials import effective_number_of_trials, trial_correlation
+from .trials import effective_number_of_trials, sharpe_correlation, trial_correlation
 from .uniqueness import (
     average_uniqueness,
     concurrency,
@@ -485,19 +485,37 @@ def _cmd_selected(args: argparse.Namespace) -> int:
         got = estimate_sharpe(table.column(name))
         estimates.append(got.value)
         deviations.append(got.standard_error())
-    inference = selection_inference(estimates, deviations, level=args.level)
+    correlation = sharpe_correlation(columns) if args.correlated else None
+    inference = selection_inference(
+        estimates, deviations, level=args.level, correlation=correlation
+    )
     selected = inference.selected
     interval = inference.interval
-    runner_up = table.names[
-        max(
-            (index for index in range(len(estimates)) if index != selected.index),
-            key=lambda index: estimates[index],
-        )
-    ]
+    # The runner-up is named by its own estimate. Under a correlation the
+    # threshold is no longer that estimate but the floor the selection left,
+    # and printing it beside the runner-up's name would misreport the race.
+    runner = max(
+        (index for index in range(len(estimates)) if index != selected.index),
+        key=lambda index: estimates[index],
+    )
     print(f"{columns.shape[1]} strategies over {columns.shape[0]} periods")
     print(f"selected:          {table.names[selected.index]}")
-    print(f"runner-up:         {runner_up} at {selected.threshold * root:.2f} annualised")
-    print(f"margin:            {selected.margin:.2f} standard errors over the runner-up")
+    print(f"runner-up:         {table.names[runner]} at {estimates[runner] * root:.2f} annualised")
+    if correlation is None:
+        print(f"margin:            {selected.margin:.2f} standard errors over the runner-up")
+    else:
+        pairs = correlation[np.triu_indices(columns.shape[1], k=1)]
+        print(
+            f"correlation:       {float(np.mean(pairs)):.2f} between estimates on average "
+            f"({float(np.min(pairs)):.2f} to {float(np.max(pairs)):.2f})"
+        )
+        floor = (
+            "none" if not math.isfinite(selected.threshold) else f"{selected.threshold * root:.2f}"
+        )
+        print(f"floor:             {floor} annualised, what is shared held fixed")
+        if math.isfinite(selected.ceiling):
+            print(f"ceiling:           {selected.ceiling * root:.2f} annualised")
+        print(f"margin:            {selected.margin:.2f} standard errors over the floor")
     print(f"raw sharpe:        {selected.estimate * root:.2f} annualised")
     print(
         f"median-unbiased:   {interval.median * root:.2f} annualised"
@@ -959,14 +977,22 @@ def build_parser() -> argparse.ArgumentParser:
             "the two intervals agree to within five per cent. The one "
             "assumption is that the candidates' estimates are independent. A "
             "sweep over neighbouring parameters is not, and above a "
-            "correlation of about three quarters the ordinary interval is the "
-            "better of the two -- so read the margin printed below, and if it "
-            "is a hundredth of a standard error the candidates are telling you "
-            "they are the same strategy."
+            "correlation of about three quarters the independent interval is "
+            "worse than the ordinary one. --correlated estimates how the "
+            "candidates' Sharpe ratios move together from the returns and "
+            "conditions on it, which is exact again at any correlation."
         ),
     )
     with_file(p)
     p.add_argument("--level", type=float, default=0.95, help="confidence level (default: 0.95)")
+    p.add_argument(
+        "--correlated",
+        action="store_true",
+        help=(
+            "condition on the correlation between the strategies' Sharpe estimates, "
+            "estimated from the returns (a parameter sweep is never independent)"
+        ),
+    )
     p.set_defaults(func=_cmd_selected)
 
     p = sub.add_parser("pbo", help="probability of backtest overfitting")
