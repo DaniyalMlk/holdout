@@ -1290,9 +1290,42 @@ it. Ten otherwise identical candidates:
 They cross at about `rho = 0.78`. Correlation shrinks the winner's curse — the
 mean selection bias falls from 1.53 to 0.15 across that range — so the naive
 interval recovers, while the conditional one becomes *both wider and less
-valid*. Above three quarters, use the ordinary interval. With fifty candidates
-the crossing is much further out because the naive interval has further to
-fall: at `rho = 0.5` it covers 68.2% against 94.6%.
+valid*. Above three quarters the independent interval is the wrong one. With
+fifty candidates the crossing is much further out because the naive interval
+has further to fall: at `rho = 0.5` it covers 68.2% against 94.6%.
+
+### Given the correlation, the conditioning is exact again
+
+`selection_inference` takes the estimates' correlation matrix. Each loser's
+estimate is split into the part it shares with the winner and the rest, and the
+selection is conditioned on the rest (the polyhedral argument of Lee, Sun, Sun
+and Taylor, 2016). The winner's law is still a truncated normal, now with a
+floor that is no longer the runner-up's estimate:
+
+```python
+rho = [[1.0 if i == j else 0.8 for j in range(5)] for i in range(5)]
+inference = selection_inference(
+    [0.98, 0.95, 0.80, 0.41, 0.12],
+    [0.31, 0.30, 0.32, 0.29, 0.33],
+    correlation=rho,
+)
+
+inference.selected.margin  # 0.43 standard errors, not 0.10
+inference.interval.median  # 0.568, not -1.213
+inference.interval.lower  # -1.72, not -10.84
+inference.interval.inflation  # 2.7 times the naive width, not 10.0
+```
+
+A common shock that lifted the winner lifted the runner-up too, so it cannot be
+what separated them, and the race was less close than the raw estimates say.
+With no matrix, or an identity matrix, the answer is the independent one to the
+bit.
+
+One case has no analogue without correlation. A rival more volatile than the
+winner and correlated with it by more than the ratio of their standard errors
+would have risen *faster* had the winner drawn higher, so the selection also
+puts a **ceiling** on the winner (`inference.selected.ceiling`), and a winner
+just under its ceiling has a median-unbiased estimate *above* its raw one.
 
 The synthetic sweep this library ships is exactly the bad case, which is why
 the command prints the margin first:
@@ -1343,11 +1376,6 @@ thing, what is simply not here.
 point or asserting the shape of a public type. A line that stops being true
 fails, and so does a line that stops being here.
 
-- **The selection interval assumes independent candidates.** `selection_coverage`
-  takes a `correlation` and measures what it does to coverage, but
-  `selection_inference` and `conditional_interval` cannot be given one, so the
-  interval for a sweep over neighbouring parameters is computed as though they
-  were unrelated.
 - **There is one drawdown law, and it is Brownian.** `assess_drawdown` reads a
   record only through its drift and volatility, so a fat-tailed record, or the
   same returns in another order, owes the same drawdown to luck.
