@@ -29,12 +29,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from holdout import (
-    assess_drawdown,
-    conditional_interval,
-    selection_coverage,
-    selection_inference,
-)
+from holdout import assess_drawdown
 
 README = Path(__file__).resolve().parent.parent / "README.md"
 
@@ -48,16 +43,6 @@ def parameters(function: Callable[..., object]) -> tuple[str, ...]:
 
 
 # --- one predicate per line of the list ----------------------------------- #
-
-
-def the_selection_interval_assumes_independence() -> None:
-    """Correlation is something coverage is measured under, and not an input."""
-    assert "correlation" in parameters(selection_coverage)
-    assert parameters(selection_inference) == ("estimates", "deviations", "level")
-    assert parameters(conditional_interval) == ("estimate", "deviation", "threshold", "level")
-    with pytest.raises(TypeError, match="correlation"):
-        selection_inference([0.1, 0.2], [0.05, 0.05], correlation=0.5)  # type: ignore[call-arg]
-    selection_inference([0.1, 0.2], [0.05, 0.05])
 
 
 def the_drawdown_law_is_brownian() -> None:
@@ -86,10 +71,6 @@ def the_drawdown_law_is_brownian() -> None:
 
 
 GAPS: tuple[tuple[str, Callable[[], None]], ...] = (
-    (
-        "The selection interval assumes independent candidates.",
-        the_selection_interval_assumes_independence,
-    ),
     (
         "There is one drawdown law, and it is Brownian.",
         the_drawdown_law_is_brownian,
