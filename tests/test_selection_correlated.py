@@ -176,15 +176,20 @@ def test_a_winner_on_its_ceiling_is_refused() -> None:
         conditional_interval(1.0, 0.2, 0.5, ceiling=1.0)
 
 
+def test_a_matrix_of_the_wrong_size_is_refused() -> None:
+    with pytest.raises(ValidationError, match=r"must be \(3, 3\)"):
+        selection_inference([1.0, 0.5, 0.2], [0.3] * 3, correlation=[[1.0, 0.5], [0.5, 1.0]])
+
+
 @pytest.mark.parametrize(
     ("matrix", "message"),
     [
-        ([[1.0, 0.5]], "must be"),
+        ([[1.0, 0.5]], "square"),
         ([[1.0, 0.5], [0.4, 1.0]], "symmetric"),
-        ([[1.0, 0.5], [0.5, 0.9]], "unit diagonal"),
+        ([[1.0, 0.5], [0.5, 0.9]], "ones on its diagonal"),
         ([[1.0, 1.2], [1.2, 1.0]], r"\[-1, 1\]"),
-        ([[1.0, 0.9, -0.9], [0.9, 1.0, 0.9], [-0.9, 0.9, 1.0]], "semidefinite"),
-        ([[1.0, math.nan], [math.nan, 1.0]], "finite"),
+        ([[1.0, 0.9, -0.9], [0.9, 1.0, 0.9], [-0.9, 0.9, 1.0]], "semi-definite"),
+        ([[1.0, math.nan], [math.nan, 1.0]], "non-finite"),
     ],
 )
 def test_a_matrix_that_describes_no_estimates_is_refused(

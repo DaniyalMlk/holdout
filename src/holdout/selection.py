@@ -113,6 +113,7 @@ import numpy as np
 
 from .exceptions import InsufficientDataError, ValidationError
 from .series import FloatArray
+from .trials import check_correlation
 
 __all__ = [
     "LOG_TAIL_ASYMPTOTIC_FROM",
@@ -325,30 +326,19 @@ class Selected:
 def _correlation_matrix(correlation: Sequence[Sequence[float]], size: int) -> FloatArray:
     """A validated correlation matrix for ``size`` estimates.
 
-    Symmetric, a unit diagonal, entries in ``[-1, 1]`` and no negative
-    eigenvalue beyond rounding. Each is checked because each failure produces
-    a wrong interval rather than an error further down: an asymmetric matrix
-    makes the truncation depend on which triangle was read, and an indefinite
-    one describes estimates that cannot exist.
+    :func:`holdout.trials.check_correlation` is the library's one reading of a
+    correlation matrix, and the selection uses it rather than a second copy of
+    the same five checks with its own tolerances. Each failure it refuses
+    would produce a wrong interval rather than an error further down: an
+    asymmetric matrix makes the truncation depend on which triangle was read,
+    and an indefinite one describes estimates that cannot exist. The one check
+    added here is the size, which only the caller knows.
     """
-    matrix: FloatArray = np.asarray(correlation, dtype=np.float64)
+    matrix = check_correlation(correlation)
     if matrix.shape != (size, size):
         raise ValidationError(
             f"the correlation matrix is {matrix.shape} for {size} estimates; "
             f"it must be ({size}, {size})"
-        )
-    if not np.all(np.isfinite(matrix)):
-        raise ValidationError("the correlation matrix must be finite")
-    if not np.allclose(matrix, matrix.T, rtol=0.0, atol=1e-12):
-        raise ValidationError("the correlation matrix must be symmetric")
-    if not np.allclose(np.diag(matrix), 1.0, rtol=0.0, atol=1e-12):
-        raise ValidationError("the correlation matrix must have a unit diagonal")
-    if np.any(np.abs(matrix) > 1.0 + 1e-12):
-        raise ValidationError("every correlation must lie in [-1, 1]")
-    smallest = float(np.linalg.eigvalsh(matrix)[0])
-    if smallest < -1e-10:
-        raise ValidationError(
-            f"the correlation matrix is not positive semidefinite (an eigenvalue of {smallest:.3g})"
         )
     return matrix
 
