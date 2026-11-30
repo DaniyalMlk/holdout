@@ -174,6 +174,7 @@ from .trials import (
     EffectiveMethod,
     check_correlation,
     effective_number_of_trials,
+    sharpe_correlation,
     trial_correlation,
 )
 from .uniqueness import (
@@ -336,6 +337,7 @@ __all__ = [
     "serial_correlation_factor",
     "serial_variance_factors",
     "sharpe_break",
+    "sharpe_correlation",
     "sharpe_difference",
     "sharpe_pvalue",
     "sharpe_ratio",

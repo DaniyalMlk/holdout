@@ -42,6 +42,7 @@ __all__ = [
     "EffectiveMethod",
     "check_correlation",
     "effective_number_of_trials",
+    "sharpe_correlation",
     "trial_correlation",
 ]
 
@@ -108,6 +109,45 @@ def trial_correlation(returns: ArrayLike) -> FloatArray:
             raise ValidationError(f"trial column {column} has zero variance")
     c = np.corrcoef(x, rowvar=False)
     return np.atleast_2d(np.asarray(c, dtype=np.float64))
+
+
+def sharpe_correlation(returns: ArrayLike) -> FloatArray:
+    """Correlation matrix of the columns' *Sharpe ratio estimates*, not their returns.
+
+    The selection interval conditions on how the candidates' estimates move
+    together, and the estimates are not the returns. For normal returns with
+    correlation ``rho`` and per-period Sharpe ratios ``s_i`` and ``s_j``, the
+    estimators' asymptotic covariance is ``(rho + s_i s_j rho**2 / 2) / T``
+    and each variance is ``(1 + s_i**2 / 2) / T`` (Jobson and Korkie, 1981, as
+    corrected by Memmel, 2003), so the correlation is
+
+        ``(rho + s_i s_j rho**2 / 2) / sqrt((1 + s_i**2 / 2)(1 + s_j**2 / 2))``
+
+    which is the returns' correlation when both ratios are zero and is pulled
+    towards zero as they grow. At the Sharpe ratios of daily or monthly
+    returns the difference is small, and it is computed rather than assumed
+    away because it costs nothing. The matrix is positive semi-definite by
+    construction: it is a congruence of the returns' correlation plus a
+    Hadamard square of it.
+
+    The normal formula is the approximation. Fat tails and skewness change the
+    estimators' variances, and so the standard errors the selection uses, by
+    more than they change this correlation.
+    """
+    x = as_matrix(returns, min_rows=3)
+    rho = trial_correlation(x)
+    ratios = np.asarray(
+        [
+            float(np.mean(x[:, column])) / float(np.std(x[:, column], ddof=1))
+            for column in range(x.shape[1])
+        ],
+        dtype=np.float64,
+    )
+    covariance = rho + 0.5 * np.outer(ratios, ratios) * rho * rho
+    scale = np.sqrt(1.0 + 0.5 * ratios * ratios)
+    correlation: FloatArray = covariance / np.outer(scale, scale)
+    np.fill_diagonal(correlation, 1.0)
+    return correlation
 
 
 def effective_number_of_trials(correlation: ArrayLike, *, method: EffectiveMethod) -> float:
