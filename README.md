@@ -1411,9 +1411,9 @@ thing, what is simply not here.
 point or asserting the shape of a public type. A line that stops being true
 fails, and so does a line that stops being here.
 
-- **There is one drawdown law, and it is Brownian.** `assess_drawdown` reads a
-  record only through its drift and volatility, so a fat-tailed record, or the
-  same returns in another order, owes the same drawdown to luck.
+Nothing, at present. The last line here said there was one drawdown law and
+that it was Brownian, which stopped being true when `resample_drawdown` read
+the law off the record's own returns.
 
 ## Layout
 
