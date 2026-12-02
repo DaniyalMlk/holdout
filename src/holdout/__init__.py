@@ -26,6 +26,7 @@ from .drawdown import (
     DrawdownAssessment,
     DrawdownSpectrum,
     MaximumDrawdown,
+    ResampledDrawdown,
     assess_drawdown,
     check_parameters,
     drawdown_exceedance,
@@ -38,6 +39,7 @@ from .drawdown import (
     final_drawdown_exceedance,
     maximum_drawdown,
     mean_time_to_drawdown,
+    resample_drawdown,
 )
 from .exceptions import HoldoutError, InsufficientDataError, ValidationError
 from .financing import (
@@ -232,6 +234,7 @@ __all__ = [
     "Moments",
     "PBOResult",
     "RealityCheck",
+    "ResampledDrawdown",
     "ReturnTable",
     "RomanoWolf",
     "SPATest",
@@ -327,6 +330,7 @@ __all__ = [
     "purged_kfold",
     "read_returns_csv",
     "reality_check",
+    "resample_drawdown",
     "romano_wolf",
     "select_best",
     "selection_coverage",
