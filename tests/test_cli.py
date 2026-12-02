@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from holdout import Statistic, read_returns_csv, resample_drawdown
+from holdout import Statistic, assess_drawdown, read_returns_csv, resample_drawdown
 from holdout.cli import build_parser, main
 
 
@@ -519,6 +519,24 @@ def test_the_readme_prints_what_drawdown_resample_prints(
     assert len(shown) == 1, f"expected one transcript under {command!r}, found {len(shown)}"
     out = run(capsys, "drawdown", str(sample / "trending.csv"), "--column", "ma5_40", "--resample")
     assert out == shown[0]
+
+
+def test_the_roadmap_quotes_the_shipped_sample_as_the_library_computes_it(
+    sample: Path,
+) -> None:
+    """Phase 37's figures, rebuilt from the library and pinned as one sentence each."""
+    column = read_returns_csv(sample / "trending.csv").column("ma5_40")
+    resampled = resample_drawdown(column, n_samples=2000, seed=0)
+    brownian = assess_drawdown(column)
+    text = (Path(__file__).resolve().parent.parent / "ROADMAP.md").read_text(encoding="utf-8")
+    start = text.index("## Phase 37")
+    end = text.find("\n## ", start + 1)
+    phase = " ".join(text[start : None if end < 0 else end].split())
+    assert f"the estimated block length is {resampled.block_length:.2f}" in phase
+    assert (
+        f"{-math.expm1(-resampled.expected):.2%} of the peak against the Brownian law's "
+        f"{-math.expm1(-brownian.expected):.2%}"
+    ) in phase
 
 
 def test_drawdown_block_length_needs_resample(

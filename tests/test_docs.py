@@ -176,6 +176,7 @@ def test_the_reference_probe_reads_what_is_there(roadmap: str) -> None:
         (33, 26),
         (34, 33),
         (35, 33),
+        (37, 36),
     ]
 
 
