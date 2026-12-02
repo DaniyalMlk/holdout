@@ -1307,3 +1307,38 @@ The thirty moving averages in `sample/trending.csv` average a correlation of
 0.06 standard errors and its median-unbiased Sharpe is -2.50 annualised; told
 the correlation, the margin over the floor is 0.66, the estimate is 0.83 and
 the search costs a factor of 1.94 on the width rather than 15.79.
+
+## Phase 36 — A drawdown law that sees the order of the returns
+
+Closes the one line left on the known-gaps list, which said there was one
+drawdown law and that it was Brownian. `assess_drawdown` reads a record through
+its drift and volatility, so a record whose losses cluster is judged against the
+same law as the same returns scattered.
+
+- [x] `resample_drawdown(returns)`: stationary-bootstrap records of the same
+      length, the block length estimated by `optimal_block_length` unless
+      given, each one's maximum drawdown a draw
+- [x] The observed drawdown beside the resampled expected, median and 1-in-20
+      levels, with a Monte Carlo standard error on the expected figure
+- [x] An exceedance of `(1 + k) / (1 + n_samples)`, which cannot be zero
+- [x] Resamples drawn and reduced a block of rows at a time, so a long record
+      costs no more memory than a short one
+- [x] `examples/clustered_drawdown.py`, with the front page's table pinned to it
+      row by row
+- [x] The known-gaps line removed, by hand
+
+### What it measures
+
+Over five seeds of thousand-period records rescaled to one mean and one
+volatility, AR(1) returns with coefficient 0.3 resample 18% to 31% above the
+Brownian expected drawdown and 20% to 35% above its 1-in-20 level; Student t
+returns with three degrees of freedom move the expected drawdown by under 3%.
+Normal returns resample a few per cent below the Brownian law, because the
+resamples are observed at the marks and the continuous law is not.
+
+### Why the gap's predicate did not notice
+
+The predicate called `assess_drawdown` on three records and asserted the law
+did not move. It still passed with `resample_drawdown` in place, because the
+second law arrived under a new name rather than as a parameter of the first.
+The line came out by hand, and the test file says so.

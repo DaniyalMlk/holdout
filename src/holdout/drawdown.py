@@ -37,6 +37,7 @@ from itertools import pairwise
 import numpy as np
 from numpy.typing import ArrayLike
 
+from .bootstrap import Seed, as_generator, optimal_block_length, stationary_bootstrap_indices
 from .exceptions import ValidationError
 from .series import FloatArray, as_returns, check_probability
 
@@ -45,6 +46,7 @@ __all__ = [
     "DrawdownAssessment",
     "DrawdownSpectrum",
     "MaximumDrawdown",
+    "ResampledDrawdown",
     "assess_drawdown",
     "check_parameters",
     "drawdown_exceedance",
@@ -57,6 +59,7 @@ __all__ = [
     "final_drawdown_exceedance",
     "maximum_drawdown",
     "mean_time_to_drawdown",
+    "resample_drawdown",
 ]
 
 MAX_MODES = 2048
@@ -1012,4 +1015,155 @@ def assess_drawdown(
         exceedance=exceedance,
         exceedance_bound=bound,
         limit=drawdown_quantile(0.95, horizon, mean, sigma),
+    )
+
+
+_CELLS_PER_CHUNK = 2_000_000
+"""Most resampled returns held in memory at once.
+
+The resamples are drawn and reduced a block of rows at a time, so a record of
+fifty thousand days costs the same memory as one of a thousand. The split is a
+function of the record's length alone, so a seed gives the same answer on every
+machine.
+"""
+
+
+@dataclass(frozen=True)
+class ResampledDrawdown:
+    """An observed drawdown beside the drawdowns of its own resampled returns.
+
+    Attributes:
+        observed: The realised worst drawdown and where it fell.
+        block_length: Mean block length of the stationary bootstrap, either
+            given or the Politis-White estimate for this record.
+        estimated_block: Whether ``block_length`` was estimated from the record.
+        n_samples: Number of resampled records.
+        periods: Length of the record, and of every resample.
+        expected: Mean maximum drawdown over the resamples.
+        standard_error: Monte Carlo standard error of ``expected``.
+        median: Median maximum drawdown over the resamples.
+        percentile: Share of resamples whose drawdown is strictly below the
+            observed one.
+        exceedance: ``(1 + k) / (1 + n_samples)``, where ``k`` resamples reach
+            the observed drawdown or beyond. Never zero, because a finite
+            number of draws cannot show that something is impossible, and so
+            ``percentile + exceedance`` is not exactly one.
+        limit: The 95th percentile of the resampled drawdowns, linearly
+            interpolated: the level a strategy like this one exceeds one record
+            in twenty.
+    """
+
+    observed: MaximumDrawdown
+    block_length: float
+    estimated_block: bool
+    n_samples: int
+    periods: int
+    expected: float
+    standard_error: float
+    median: float
+    percentile: float
+    exceedance: float
+    limit: float
+
+
+def _maximum_drawdowns(paths: FloatArray) -> FloatArray:
+    """Row-wise maximum drawdown, with the leading zero :func:`equity_curve` adds."""
+    rows = paths.shape[0]
+    curve = np.concatenate((np.zeros((rows, 1)), np.cumsum(paths, axis=1)), axis=1)
+    depths: FloatArray = (np.maximum.accumulate(curve, axis=1) - curve).max(axis=1)
+    return depths
+
+
+def resample_drawdown(
+    returns: ArrayLike,
+    *,
+    block_length: float | None = None,
+    n_samples: int = 2000,
+    seed: Seed = None,
+) -> ResampledDrawdown:
+    """Compare a record's worst drawdown with the drawdowns of its own resamples.
+
+    :func:`assess_drawdown` reads a record through two numbers, its drift and
+    its volatility, and judges the drawdown against a Brownian motion with
+    them. Everything else about the returns is invisible to it: their tails,
+    and the order they came in. This reads the record through the returns
+    themselves. Each resample is a stationary-bootstrap record of the same
+    length, built from blocks of consecutive returns with geometric lengths of
+    mean ``block_length``, and its maximum drawdown is one draw from the law.
+
+    **Order is what this sees, and tails mostly are not.** A run of losses is a
+    drawdown, so returns that cluster -- positive autocorrelation -- dig deeper
+    than the same returns in any order, and blocks keep the clusters that a
+    one-at-a-time resample breaks up. On thousand-period records whose returns
+    follow an AR(1) with coefficient 0.3, rescaled to a normal record's mean and
+    standard deviation, the resampled expected drawdown sits 18% to 31% above
+    the Brownian law's over five seeds, and its 1-in-20 level 20% to 35% above.
+    Fat tails move it far less over a horizon this long, because a drawdown
+    spans many periods and their sum is close to normal whatever the parts are:
+    Student t returns with three degrees of freedom, matched in mean and
+    standard deviation, move the expected drawdown by under 3% either way. Both
+    bands are pinned in this library's tests, over the same five seeds.
+
+    With ``block_length`` of one the resamples are independent and the law
+    depends on the record only as a multiset, so reordering the returns changes
+    the observed drawdown and nothing else. Estimated, the block length follows
+    the record's own autocorrelation, and a record with none gets a block
+    length near one.
+
+    **What this is and is not.** The resamples carry the record's own mean, so
+    as with an estimated :func:`assess_drawdown` the law is fitted to the path
+    whose drawdown it judges, and ``exceedance`` is a calibration, not a
+    p-value. Unlike the Brownian law it is also a discrete-time law -- each
+    resample is observed at exactly the marks the record was -- so it carries
+    none of the continuous law's monitoring gap, and on normal returns it sits
+    a few per cent below the Brownian law for exactly that reason.
+
+    Args:
+        returns: Per-period returns, additive. At least 16 when the block
+            length is estimated, since the estimator needs them; otherwise at
+            least 2.
+        block_length: Mean block length, at least 1. Estimated with
+            :func:`optimal_block_length` if omitted.
+        n_samples: Number of resamples, at least 20 so that the 1-in-20 level
+            sits inside the draws rather than at their edge.
+        seed: Integer seed, NumPy generator, or ``None``.
+
+    Raises:
+        ValidationError: For a bad block length, sample count or seed.
+        InsufficientDataError: For a record too short for the block length to
+            be estimated.
+    """
+    estimated_block = block_length is None
+    sample = as_returns(returns, min_length=16 if estimated_block else 2)
+    if isinstance(n_samples, bool) or int(n_samples) != n_samples or n_samples < 20:
+        raise ValidationError(f"n_samples must be an integer of at least 20, got {n_samples!r}")
+    if block_length is None:
+        block = optimal_block_length(sample)
+    else:
+        block = float(block_length)
+        if not (math.isfinite(block) and block >= 1.0):
+            raise ValidationError(f"block_length must be at least 1, got {block_length!r}")
+    rng = as_generator(seed)
+    periods = int(sample.size)
+    count = int(n_samples)
+    rows_per_chunk = max(1, _CELLS_PER_CHUNK // periods)
+    draws = np.empty(count, dtype=np.float64)
+    for start in range(0, count, rows_per_chunk):
+        rows = min(rows_per_chunk, count - start)
+        indices = stationary_bootstrap_indices(periods, block, rows, seed=rng)
+        draws[start : start + rows] = _maximum_drawdowns(sample[indices])
+    observed = maximum_drawdown(sample)
+    below = int(np.count_nonzero(draws < observed.depth))
+    return ResampledDrawdown(
+        observed=observed,
+        block_length=block,
+        estimated_block=estimated_block,
+        n_samples=count,
+        periods=periods,
+        expected=float(np.mean(draws)),
+        standard_error=float(np.std(draws, ddof=1)) / math.sqrt(count),
+        median=float(np.median(draws)),
+        percentile=below / count,
+        exceedance=(1 + count - below) / (1 + count),
+        limit=float(np.quantile(draws, 0.95)),
     )

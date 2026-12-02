@@ -197,3 +197,41 @@ def test_the_selected_strategy_example_shows_both_sides_of_the_correction(
     assert committee["shrinkage"] > 1.0
     assert committee["inflation"] > 5.0
     assert "wider and less valid" in capsys.readouterr().out
+
+
+def test_the_clustered_drawdown_table_is_the_example_row_by_row(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Every row of the front page's table is this run, whole and in order.
+
+    A row is pinned as one string, so a figure cannot pass by appearing in some
+    other row, and the table holds exactly these rows, so one added by hand
+    fails too.
+    """
+    result = run_example("clustered_drawdown.py")
+    assert list(result) == ["normal", "Student t(3)", "AR(1), 0.3"]
+    clustered = result["AR(1), 0.3"]
+    assert clustered["resampled_expected"] > 1.15 * clustered["brownian_expected"]
+    assert clustered["resampled_limit"] > 1.15 * clustered["brownian_limit"]
+    assert len({round(row["brownian_expected"], 12) for row in result.values()}) == 1
+    want = []
+    for name, row in result.items():
+        cells = (
+            name,
+            f"{row['observed']:.3f}",
+            f"{row['brownian_expected']:.3f}",
+            f"{row['resampled_expected']:.3f}",
+            f"{row['brownian_limit']:.3f}",
+            f"{row['resampled_limit']:.3f}",
+            f"{row['block_length']:.2f}",
+        )
+        want.append("| " + " | ".join(cells) + " |")
+    text = README.read_text(encoding="utf-8")
+    start = text.index("### When the order of the returns matters")
+    end = min(i for i in (text.find("\n## ", start), text.find("\n### ", start + 4)) if i > 0)
+    section = text[start:end]
+    body = [line for line in section.splitlines() if line.startswith("| ") and "---" not in line]
+    assert body[1:] == want
+    assert "18% to 31%" in section
+    assert "clustered_drawdown.py" in section
+    assert "0.501" in capsys.readouterr().out

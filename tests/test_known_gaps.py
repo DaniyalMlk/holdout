@@ -26,10 +26,7 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
-import numpy as np
 import pytest
-
-from holdout import assess_drawdown
 
 README = Path(__file__).resolve().parent.parent / "README.md"
 
@@ -44,38 +41,15 @@ def parameters(function: Callable[..., object]) -> tuple[str, ...]:
 
 # --- one predicate per line of the list ----------------------------------- #
 
-
-def the_drawdown_law_is_brownian() -> None:
-    """Reorder a record, or fatten its tails, and the law it is judged by holds still.
-
-    The three records share a mean and a standard deviation and nothing else:
-    one is normal, one is the same returns shuffled, one is Student t with three
-    degrees of freedom rescaled to match. Their observed drawdowns differ, which
-    is the check that the inputs really are different; the law's expected and
-    median maximum drawdown and its limit do not, to rounding.
-    """
-    rng = np.random.default_rng(0)
-    normal = rng.normal(0.0004, 0.01, 1000)
-    shuffled = rng.permutation(normal)
-    tails = rng.standard_t(3, 1000)
-    tails = (tails - tails.mean()) / tails.std(ddof=1) * normal.std(ddof=1) + normal.mean()
-
-    reference = assess_drawdown(normal)
-    for other in (shuffled, tails):
-        assessed = assess_drawdown(other)
-        assert assessed.observed.depth != pytest.approx(reference.observed.depth, rel=1e-3)
-        for field in ("expected", "median", "limit"):
-            assert getattr(assessed, field) == pytest.approx(
-                getattr(reference, field), rel=1e-12, abs=0.0
-            ), field
-
-
-GAPS: tuple[tuple[str, Callable[[], None]], ...] = (
-    (
-        "There is one drawdown law, and it is Brownian.",
-        the_drawdown_law_is_brownian,
-    ),
-)
+#: Empty, and the tests below still run against the page: a bullet added there
+#: without a predicate here fails ``test_the_page_lists_nothing_that_has_no_predicate``.
+#:
+#: The last entry was "There is one drawdown law, and it is Brownian." Its
+#: predicate called :func:`holdout.assess_drawdown` and still passed after
+#: :func:`holdout.resample_drawdown` closed the gap, because the new law arrived
+#: under a new name rather than as a parameter of the old one. The line came out
+#: by hand, which is the limit of a predicate that calls one entry point.
+GAPS: tuple[tuple[str, Callable[[], None]], ...] = ()
 
 
 def gaps_section() -> str:
