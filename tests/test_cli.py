@@ -510,6 +510,17 @@ def test_drawdown_resample_agrees_with_the_library(
     ]
 
 
+def test_the_readme_prints_what_drawdown_resample_prints(
+    sample: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The transcript on the page is this command's output on the shipped sample."""
+    command = "holdout drawdown sample/trending.csv --column ma5_40 --resample"
+    shown = readme_transcripts(command)
+    assert len(shown) == 1, f"expected one transcript under {command!r}, found {len(shown)}"
+    out = run(capsys, "drawdown", str(sample / "trending.csv"), "--column", "ma5_40", "--resample")
+    assert out == shown[0]
+
+
 def test_drawdown_block_length_needs_resample(
     sample: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

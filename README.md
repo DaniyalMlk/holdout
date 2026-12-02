@@ -1147,6 +1147,36 @@ result = resample_drawdown(returns, seed=1)
 result.expected, result.limit, result.exceedance
 ```
 
+From the command line, `--resample` adds the resampled law beside the Brownian
+one. A moving-average rule holds its position for weeks, so its returns cluster
+and the estimated block is long, and the record that looked ordinary against
+the Brownian law is owed a deeper drawdown than it was told:
+
+```bash
+holdout drawdown sample/trending.csv --column ma5_40 --resample
+```
+
+```
+strategy   worst  peak-trough  recovery  under water  expected  1-in-20  percentile       p  resampled  resampled 1-in-20  block  resampled p
+---------------------------------------------------------------------------------------------------------------------------------------------
+ma5_40    30.73%       0-1164      1203         1202    26.49%   41.60%       0.754  0.2465     29.10%             45.81%  16.82       0.3508
+
+The drawdown is read as a fraction of the peak, on the reading that the returns are logarithmic.
+'expected' and '1-in-20' are what a Brownian motion with this record's own drift and volatility
+would produce over a record this long. A percentile near one half is the drawdown such a strategy
+has anyway; it is not evidence of anything having gone wrong.
+
+The drift and volatility were estimated from the same returns, so 'p' is not a p-value: it
+understates badly, by a factor of about thirteen at the 5% level on 252 observations. Pass
+--drift and --volatility to get one that is.
+
+'resampled' and 'resampled 1-in-20' come from 2000 stationary-bootstrap records of the
+strategy's own returns, in blocks of the mean length shown, seed 0. Blocks keep runs of
+losses together, so a strategy whose losses cluster is owed a deeper drawdown here than
+the Brownian law says. 'resampled p' is fitted to the same record, so it is a calibration,
+not a p-value.
+```
+
 The resamples carry the record's own mean, so as with an estimated
 `assess_drawdown` the exceedance is a calibration and not a p-value. It is
 `(1 + k) / (1 + n_samples)` for the `k` resamples reaching the observed depth,
