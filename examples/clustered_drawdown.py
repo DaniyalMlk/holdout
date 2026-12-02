@@ -15,20 +15,20 @@ from typing import Any
 
 import numpy as np
 
-from holdout import assess_drawdown, resample_drawdown
+from holdout import FloatArray, assess_drawdown, resample_drawdown
 
 PERIODS = 1000
 SEED = 0
 RESAMPLE_SEED = 1
 
 
-def records(seed: int = SEED) -> dict[str, np.ndarray]:
+def records(seed: int = SEED) -> dict[str, FloatArray]:
     """The three records, the t and AR(1) rescaled to the normal one's mean and deviation."""
     rng = np.random.default_rng(seed)
     normal = rng.normal(0.0004, 0.01, PERIODS)
 
-    def rescale(x: np.ndarray) -> np.ndarray:
-        scaled: np.ndarray = (x - x.mean()) / x.std(ddof=1) * normal.std(ddof=1) + normal.mean()
+    def rescale(x: FloatArray) -> FloatArray:
+        scaled: FloatArray = (x - x.mean()) / x.std(ddof=1) * normal.std(ddof=1) + normal.mean()
         return scaled
 
     tails = rescale(rng.standard_t(3, PERIODS))

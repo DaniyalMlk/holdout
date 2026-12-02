@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from holdout import (
+    FloatArray,
     InsufficientDataError,
     ResampledDrawdown,
     ValidationError,
@@ -25,13 +26,13 @@ from holdout.drawdown import _maximum_drawdowns
 SEEDS = range(5)
 
 
-def matched(seed: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def matched(seed: int) -> tuple[FloatArray, FloatArray, FloatArray]:
     """A normal record, and t(3) and AR(1) records rescaled to its mean and deviation."""
     rng = np.random.default_rng(seed)
     normal = rng.normal(0.0004, 0.01, 1000)
 
-    def rescale(x: np.ndarray) -> np.ndarray:
-        scaled: np.ndarray = (x - x.mean()) / x.std(ddof=1) * normal.std(ddof=1) + normal.mean()
+    def rescale(x: FloatArray) -> FloatArray:
+        scaled: FloatArray = (x - x.mean()) / x.std(ddof=1) * normal.std(ddof=1) + normal.mean()
         return scaled
 
     tails = rescale(rng.standard_t(3, 1000))
