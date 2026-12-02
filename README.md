@@ -1115,6 +1115,43 @@ ordinary. Both effects are one-sided, so `assess_drawdown` carries a flag saying
 which case it is, and the command line says in words that an estimated null does
 not give a p-value.
 
+### When the order of the returns matters
+
+The Brownian law reads a record through two numbers, so two records with the
+same mean and volatility are owed the same drawdown whatever else is true of
+them. `resample_drawdown` reads the law off the returns instead: stationary
+bootstrap records of the same length, built from blocks of consecutive returns
+whose mean length `optimal_block_length` estimates from the record's own
+autocorrelation, each one's worst drawdown a draw. Three records sharing their
+first two moments, from `examples/clustered_drawdown.py`:
+
+| record | observed | Brownian expected | resampled expected | Brownian 1-in-20 | resampled 1-in-20 | block |
+| --- | --- | --- | --- | --- | --- | --- |
+| normal | 0.293 | 0.423 | 0.416 | 0.753 | 0.753 | 1.00 |
+| Student t(3) | 0.389 | 0.423 | 0.413 | 0.753 | 0.763 | 1.00 |
+| AR(1), 0.3 | 0.379 | 0.423 | 0.501 | 0.753 | 0.904 | 5.15 |
+
+Order is what the resampled law sees, and tails mostly are not. Returns that
+cluster dig deeper than the same returns scattered, and blocks keep the clusters:
+over five seeds the AR(1) records' resampled expected drawdown sits 18% to 31%
+above the Brownian one. Fat tails move it under 3% either way at a thousand
+periods, because a drawdown spans many periods and their sum is close to normal
+whatever the parts are. On normal returns the resampled law sits a few per cent
+*below* the Brownian one, which is the monitoring gap above seen from the other
+side: the resamples are observed at the marks.
+
+```python
+from holdout import resample_drawdown
+
+result = resample_drawdown(returns, seed=1)
+result.expected, result.limit, result.exceedance
+```
+
+The resamples carry the record's own mean, so as with an estimated
+`assess_drawdown` the exceedance is a calibration and not a p-value. It is
+`(1 + k) / (1 + n_samples)` for the `k` resamples reaching the observed depth,
+and so never zero: two thousand draws cannot show that something is impossible.
+
 ## A record that is watched, not sampled once
 
 Everything above answers a question asked once, at a record length settled
@@ -1434,5 +1471,5 @@ the law off the record's own returns.
 | `mcs` | model confidence set, both statistics |
 | `pairwise` | difference of two Sharpe ratios, Memmel and Ledoit–Wolf variances, Newey–West |
 | `selection` | the selected strategy's Sharpe conditional on its having been selected, correlated candidates included, and the stable normal log tail and mass |
-| `drawdown` | drawdown statistics, the exact maximum-drawdown law, calibrated limits |
+| `drawdown` | drawdown statistics, the exact maximum-drawdown law, calibrated limits, the law resampled from the record's own returns |
 | `io`, `synthetic`, `cli` | CSV input, the sample sweeps, the `holdout` command |
