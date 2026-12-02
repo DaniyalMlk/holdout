@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 import re
 import subprocess
 import sys
@@ -8,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from holdout import Statistic
+from holdout import Statistic, assess_drawdown, read_returns_csv, resample_drawdown
 from holdout.cli import build_parser, main
 
 
@@ -453,6 +454,114 @@ def test_drawdown_covers_every_column_by_default(
 ) -> None:
     out = run(capsys, "drawdown", str(sample / "trending.csv"))
     assert out.count("ma") >= 10
+
+
+def test_drawdown_resample_adds_the_law_read_off_the_returns(
+    sample: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = run(capsys, "drawdown", str(sample / "trending.csv"), "--column", "ma5_40", "--resample")
+    assert "resampled 1-in-20" in out and "resampled p" in out
+    assert "2000 stationary-bootstrap records" in out
+    assert "a calibration,\nnot a p-value." in out
+
+
+def test_drawdown_resample_reproduces_under_one_seed_and_moves_under_another(
+    sample: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = ("drawdown", str(sample / "trending.csv"), "--column", "ma5_40", "--resample", "200")
+    first = run(capsys, *args)
+    assert run(capsys, *args) == first
+    assert run(capsys, *args, "--seed", "1") != first
+
+
+def test_drawdown_without_resample_prints_no_resampled_columns(
+    sample: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = run(capsys, "drawdown", str(sample / "trending.csv"), "--column", "ma5_40")
+    assert "resampled" not in out
+
+
+def test_drawdown_resample_agrees_with_the_library(
+    sample: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The command's columns are resample_drawdown's figures, as fractions of the peak."""
+    column = read_returns_csv(sample / "trending.csv").column("ma5_40")
+    want = resample_drawdown(column, block_length=4.0, n_samples=300, seed=5)
+    out = run(
+        capsys,
+        "drawdown",
+        str(sample / "trending.csv"),
+        "--column",
+        "ma5_40",
+        "--resample",
+        "300",
+        "--block-length",
+        "4",
+        "--seed",
+        "5",
+    )
+    row = next(line for line in out.splitlines() if line.startswith("ma5_40"))
+    cells = row.split()
+    assert cells[-4:] == [
+        f"{-math.expm1(-want.expected):.2%}",
+        f"{-math.expm1(-want.limit):.2%}",
+        "4.00",
+        f"{want.exceedance:.4f}",
+    ]
+
+
+def test_the_readme_prints_what_drawdown_resample_prints(
+    sample: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The transcript on the page is this command's output on the shipped sample."""
+    command = "holdout drawdown sample/trending.csv --column ma5_40 --resample"
+    shown = readme_transcripts(command)
+    assert len(shown) == 1, f"expected one transcript under {command!r}, found {len(shown)}"
+    out = run(capsys, "drawdown", str(sample / "trending.csv"), "--column", "ma5_40", "--resample")
+    assert out == shown[0]
+
+
+def test_the_roadmap_quotes_the_shipped_sample_as_the_library_computes_it(
+    sample: Path,
+) -> None:
+    """Phase 37's figures, rebuilt from the library and pinned as one sentence each."""
+    column = read_returns_csv(sample / "trending.csv").column("ma5_40")
+    resampled = resample_drawdown(column, n_samples=2000, seed=0)
+    brownian = assess_drawdown(column)
+    text = (Path(__file__).resolve().parent.parent / "ROADMAP.md").read_text(encoding="utf-8")
+    start = text.index("## Phase 37")
+    end = text.find("\n## ", start + 1)
+    phase = " ".join(text[start : None if end < 0 else end].split())
+    assert f"the estimated block length is {resampled.block_length:.2f}" in phase
+    assert (
+        f"{-math.expm1(-resampled.expected):.2%} of the peak against the Brownian law's "
+        f"{-math.expm1(-brownian.expected):.2%}"
+    ) in phase
+
+
+def test_drawdown_block_length_needs_resample(
+    sample: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = main(["drawdown", str(sample / "trending.csv"), "--block-length", "3"])
+    assert code == 2
+    assert "needs --resample" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "flags, message",
+    [
+        (("--resample", "5"), "at least 20 resamples"),
+        (("--resample", "100", "--block-length", "0.5"), "block_length must be at least 1"),
+    ],
+)
+def test_drawdown_resample_refuses_bad_settings_without_a_traceback(
+    sample: Path, capsys: pytest.CaptureFixture[str], flags: tuple[str, ...], message: str
+) -> None:
+    code = main(["drawdown", str(sample / "trending.csv"), "--column", "ma5_40", *flags])
+    assert code == 2
+    err = capsys.readouterr().err
+    assert message in err
+    assert "Traceback" not in err
 
 
 def test_watch_reports_a_band_and_what_it_cost(

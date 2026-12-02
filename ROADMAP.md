@@ -1342,3 +1342,25 @@ The predicate called `assess_drawdown` on three records and asserted the law
 did not move. It still passed with `resample_drawdown` in place, because the
 second law arrived under a new name rather than as a parameter of the first.
 The line came out by hand, and the test file says so.
+
+## Phase 37 — The command, told the order of the returns
+
+Follows phase 36. The library had a drawdown law that sees the order of the
+returns; the command that reads a file of strategies did not, and a strategy's
+own returns are exactly what the resampled law needs.
+
+- [x] `holdout drawdown FILE --resample [N]`, adding the resampled expected and
+      1-in-20 drawdowns, the block length and a resampled exceedance beside the
+      Brownian columns, with 2,000 resamples when no count is given
+- [x] `--block-length` and `--seed`, the seed defaulting to zero so that the
+      output reproduces
+- [x] `--block-length` without `--resample`, and fewer than twenty resamples,
+      refused with exit status 2 and a message naming the flag
+- [x] The command's columns checked against `resample_drawdown` directly, and
+      the front page's transcript checked whole against the command
+
+### What it changes on the shipped sample
+
+`ma5_40` holds its position for weeks, so its returns cluster: the estimated
+block length is 16.82, and the expected drawdown read off its own resamples is
+29.10% of the peak against the Brownian law's 26.49%.

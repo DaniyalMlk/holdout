@@ -20,7 +20,7 @@ import numpy as np
 
 from . import __version__
 from .deflated import deflate_trials, minimum_track_record_length, probabilistic_sharpe_ratio
-from .drawdown import assess_drawdown
+from .drawdown import assess_drawdown, resample_drawdown
 from .exceptions import HoldoutError, ValidationError
 from .financing import (
     ExcessConvention,
@@ -105,6 +105,12 @@ def _years(periods: float, ppy: float) -> str:
 
 
 def _cmd_drawdown(args: argparse.Namespace) -> int:
+    if args.block_length is not None and args.resample is None:
+        raise ValidationError("--block-length sets the resampled law, so it needs --resample")
+    if args.resample is not None and args.resample < 20:
+        raise ValidationError(
+            f"--resample needs at least 20 resamples for a 1-in-20 level, got {args.resample}"
+        )
     table = _load(args)
     names = [args.column] if args.column else table.names
     rows = []
@@ -112,35 +118,45 @@ def _cmd_drawdown(args: argparse.Namespace) -> int:
         got = assess_drawdown(table.column(name), drift=args.drift, volatility=args.volatility)
         worst = got.observed
         under = f"{worst.time_under_water}" + ("+" if worst.under_water_censored else "")
-        rows.append(
-            [
-                name,
-                f"{worst.proportional:.2%}",
-                f"{worst.peak_index}-{worst.trough_index}",
-                "never" if worst.recovery_index is None else str(worst.recovery_index),
-                under,
-                f"{-math.expm1(-got.expected):.2%}",
-                f"{-math.expm1(-got.limit):.2%}",
-                f"{got.percentile:.3f}",
-                f"{got.exceedance:.4f}",
+        row = [
+            name,
+            f"{worst.proportional:.2%}",
+            f"{worst.peak_index}-{worst.trough_index}",
+            "never" if worst.recovery_index is None else str(worst.recovery_index),
+            under,
+            f"{-math.expm1(-got.expected):.2%}",
+            f"{-math.expm1(-got.limit):.2%}",
+            f"{got.percentile:.3f}",
+            f"{got.exceedance:.4f}",
+        ]
+        if args.resample is not None:
+            again = resample_drawdown(
+                table.column(name),
+                block_length=args.block_length,
+                n_samples=args.resample,
+                seed=args.seed,
+            )
+            row += [
+                f"{-math.expm1(-again.expected):.2%}",
+                f"{-math.expm1(-again.limit):.2%}",
+                f"{again.block_length:.2f}",
+                f"{again.exceedance:.4f}",
             ]
-        )
-    print(
-        _table(
-            rows,
-            [
-                "strategy",
-                "worst",
-                "peak-trough",
-                "recovery",
-                "under water",
-                "expected",
-                "1-in-20",
-                "percentile",
-                "p",
-            ],
-        )
-    )
+        rows.append(row)
+    header = [
+        "strategy",
+        "worst",
+        "peak-trough",
+        "recovery",
+        "under water",
+        "expected",
+        "1-in-20",
+        "percentile",
+        "p",
+    ]
+    if args.resample is not None:
+        header += ["resampled", "resampled 1-in-20", "block", "resampled p"]
+    print(_table(rows, header))
     print()
     print(
         "The drawdown is read as a fraction of the peak, on the reading that the "
@@ -169,6 +185,25 @@ def _cmd_drawdown(args: argparse.Namespace) -> int:
             "observations. Pass"
         )
         print("--drift and --volatility to get one that is.")
+    if args.resample is not None:
+        print()
+        print(
+            f"'resampled' and 'resampled 1-in-20' come from {args.resample} stationary-bootstrap "
+            f"records of the"
+        )
+        print(
+            "strategy's own returns, in blocks of the mean length shown, seed "
+            f"{args.seed}. Blocks keep runs of"
+        )
+        print(
+            "losses together, so a strategy whose losses cluster is owed a deeper "
+            "drawdown here than"
+        )
+        print(
+            "the Brownian law says. 'resampled p' is fitted to the same record, so it "
+            "is a calibration,"
+        )
+        print("not a p-value.")
     return 0
 
 
@@ -850,6 +885,23 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--drift", type=float, help="drift per period for the null (default: estimated)")
     p.add_argument(
         "--volatility", type=float, help="volatility per period for the null (default: estimated)"
+    )
+    p.add_argument(
+        "--resample",
+        type=int,
+        nargs="?",
+        const=2000,
+        metavar="N",
+        help="also judge the drawdown against N stationary-bootstrap resamples of the "
+        "record's own returns, which see the order the returns came in (default N: 2000)",
+    )
+    p.add_argument(
+        "--block-length",
+        type=float,
+        help="mean block length of the resamples (default: estimated from the record)",
+    )
+    p.add_argument(
+        "--seed", type=int, default=0, help="seed for the resamples, so the output reproduces"
     )
     p.set_defaults(func=_cmd_drawdown)
 
