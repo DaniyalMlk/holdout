@@ -1491,6 +1491,7 @@ the law off the record's own returns.
 | `sharpe` | Sharpe ratio, Lo and Mertens standard errors, Lo's serial-correlation factor, the variance factors under serial correlation |
 | `financing` | excess returns, both conventions, the rate conversion, the levered case |
 | `deflated` | probabilistic and deflated Sharpe ratios, minimum track record, expected maximum |
+| `sequential` | a record watched rather than sampled once: confidence sequences from the normal mixture, what peeking costs, the sequential track record length |
 | `trials` | effective number of independent trials, the correlation of Sharpe estimates |
 | `multiple` | adjusted p-values, haircut Sharpe ratios, minimum t-statistic |
 | `pbo` | combinatorially symmetric cross-validation |
@@ -1502,4 +1503,6 @@ the law off the record's own returns.
 | `pairwise` | difference of two Sharpe ratios, Memmel and Ledoit–Wolf variances, Newey–West |
 | `selection` | the selected strategy's Sharpe conditional on its having been selected, correlated candidates included, and the stable normal log tail and mass |
 | `drawdown` | drawdown statistics, the exact maximum-drawdown law, calibrated limits, the law resampled from the record's own returns |
+| `stability` | whether the edge was there throughout: the Sharpe break statistic over dates and its bootstrap critical value |
 | `io`, `synthetic`, `cli` | CSV input, the sample sweeps, the `holdout` command |
+| `exceptions` | the error hierarchy, rooted at `HoldoutError` |
