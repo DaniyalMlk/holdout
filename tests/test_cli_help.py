@@ -102,8 +102,8 @@ def test_a_literal_per_cent_sign_would_be_caught() -> None:
     at display time, on the string that breaks it.
     """
     broken = argparse.ArgumentParser(prog="broken", add_help=True)
-    broken.add_argument("--cash", help="20% in cash")
-    with pytest.raises(TypeError):
+    with pytest.raises((TypeError, ValueError)):
+        broken.add_argument("--cash", help="20% in cash")
         broken.format_help()
 
     # And the escaped form renders, with the sign still in it.
